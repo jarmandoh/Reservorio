@@ -9,5 +9,6 @@
     "**/dist": true,
     "**/coverage": true
   },
-  "typescript.tsdk": "frontend/node_modules/typescript/lib"
+  "typescript.tsdk": "frontend/node_modules/typescript/lib",
+  "python.terminal.useEnvFile": true
 }
