@@ -11,13 +11,14 @@ function runWithRlsContext(context, next) {
       businessId: context?.businessId ? String(context.businessId) : '',
       ownerId: context?.ownerId ? String(context.ownerId) : '',
       customerId: context?.customerId ? String(context.customerId) : '',
+      creatingBusinessId: context?.creatingBusinessId ? String(context.creatingBusinessId) : '',
     },
     next
   );
 }
 
 function getRlsContext() {
-  return storage.getStore() || { role: 'anon', businessId: '', ownerId: '', customerId: '' };
+  return storage.getStore() || { role: 'anon', businessId: '', ownerId: '', customerId: '', creatingBusinessId: '' };
 }
 
 module.exports = { runWithRlsContext, getRlsContext };

@@ -26,6 +26,7 @@ import {
 import { Business } from '../../core/models/business.model';
 import { CatalogProduct } from '../../core/models/catalog.model';
 import { BusinessProfileComponent } from './business-profile.component';
+import { BusinessSubscriptionComponent } from './business-subscription.component';
 import {
   calculateBusinessAnalytics,
   groupReservationActivity,
@@ -36,7 +37,7 @@ type BusinessAdminTab = 'analytics' | 'reservas' | 'clientes' | 'servicios' | 'p
 
 @Component({
   selector: 'app-business-admin',
-  imports: [CommonModule, ReactiveFormsModule, BadgeComponent, BusinessProfileComponent],
+  imports: [CommonModule, ReactiveFormsModule, BadgeComponent, BusinessProfileComponent, BusinessSubscriptionComponent],
   template: `
     <div class="min-h-dvh bg-surface">
       <!-- Mobile top bar -->
@@ -212,6 +213,10 @@ type BusinessAdminTab = 'analytics' | 'reservas' | 'clientes' | 'servicios' | 'p
 
         <!-- Main content -->
         <main class="min-w-0 space-y-5">
+          @if (ownerSession()) {
+            <app-business-subscription [businessId]="profileBusinessId" [token]="profileToken" />
+          }
+
           <!-- TAB: RESERVAS ──────────────────────────────────────────────── -->
           @if (tab() === 'reservas') {
             <div class="flex-1 p-4 sm:p-6 flex flex-col gap-5 max-w-4xl mx-auto w-full">
@@ -1122,6 +1127,7 @@ export class BusinessAdminComponent implements OnInit, OnDestroy {
   });
 
   readonly tab = signal<BusinessAdminTab>('reservas');
+  readonly ownerSession = signal(false);
   readonly mobileMenuOpen = signal(false);
   readonly business = signal<Business | null>(null);
   readonly reservations = signal<Reservation[]>([]);
@@ -1301,6 +1307,7 @@ export class BusinessAdminComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.negocioId = this.route.snapshot.params['businessId'] ?? '';
     this.token = this.businessAdminService.resolveToken(this.negocioId) ?? '';
+    this.ownerSession.set(this.auth.getOwnerToken() === this.token);
 
     const isOwnerRoute = this.route.snapshot.url.some(seg => seg.path === 'owner');
     if (!this.token) {

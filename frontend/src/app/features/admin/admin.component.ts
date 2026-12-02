@@ -23,8 +23,9 @@ import { AdminReviewsComponent } from './admin-reviews.component';
 import { AdminPaymentsComponent } from './admin-payments.component';
 import { AdminBusinessesComponent } from './admin-businesses.component';
 import { BusinessCategorySelectorComponent } from '../../shared/components/business-category-selector/business-category-selector.component';
+import { AdminSubscriptionsComponent } from './admin-subscriptions.component';
 
-type AdminTab = 'panel' | 'resenas' | 'pagos' | 'reservas' | 'servicios' | 'ajustes' | 'negocios';
+type AdminTab = 'panel' | 'resenas' | 'pagos' | 'reservas' | 'servicios' | 'ajustes' | 'negocios' | 'suscripciones';
 
 @Component({
   selector: 'app-admin',
@@ -38,6 +39,7 @@ type AdminTab = 'panel' | 'resenas' | 'pagos' | 'reservas' | 'servicios' | 'ajus
     AdminPaymentsComponent,
     AdminBusinessesComponent,
     BusinessCategorySelectorComponent,
+    AdminSubscriptionsComponent,
   ],
   templateUrl: './admin.component.html',
 })
@@ -59,6 +61,7 @@ export class AdminComponent implements OnInit {
     { id: 'negocios' as AdminTab, label: 'Negocios', icon: 'store' },
     { id: 'resenas' as AdminTab, label: 'Reseñas', icon: 'rate_review' },
     { id: 'pagos' as AdminTab, label: 'Pagos', icon: 'payments' },
+    { id: 'suscripciones' as AdminTab, label: 'Suscripciones', icon: 'card_membership' },
   ];
 
   readonly tab = signal<AdminTab>('panel');

@@ -26,8 +26,9 @@ async function applyRlsContext(client) {
        set_config('app.rls.role', $1, false),
        set_config('app.rls.business_id', $2, false),
        set_config('app.rls.owner_id', $3, false),
-       set_config('app.rls.customer_id', $4, false)`,
-    [context.role, context.businessId, context.ownerId, context.customerId]
+       set_config('app.rls.customer_id', $4, false),
+       set_config('app.rls.creating_business_id', $5, false)`,
+    [context.role, context.businessId, context.ownerId, context.customerId, context.creatingBusinessId || '']
   );
 }
 

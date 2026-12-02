@@ -9,6 +9,7 @@ const businessRepository = require('../repositories/business.repository');
 const db = require('../db');
 const cache = require('../cache');
 const { parsePagination } = require('../utils/pagination');
+const { getRlsContext, runWithRlsContext } = require('../db-context');
 
 const CACHE_TTL_SECONDS = parseInt(process.env.CACHE_TTL_SECONDS || '60', 10);
 const CACHE_ENABLED = process.env.NODE_ENV !== 'test' && String(process.env.CACHE_DISABLED || '').toLowerCase() !== '1';
@@ -129,7 +130,13 @@ async function listBusinesses(filters = {}) {
   // el pre-caché P0 ya evitaba thundering en listas grandes, la paginación reduce el costo.
   if (CACHE_ENABLED && !pagination.paginated) {
     const cached = await cache.get(key);
-    if (cached) return { ok: true, status: 200, data: cached };
+    if (cached) {
+      const { rows: visibleRows } = await db.query('SELECT id FROM businesses WHERE id = ANY($1::text[])', [
+        cached.map(business => String(business.id)),
+      ]);
+      const visibleIds = new Set(visibleRows.map(row => String(row.id)));
+      return { ok: true, status: 200, data: cached.filter(business => visibleIds.has(String(business.id))) };
+    }
   }
   const { rows } = await businessRepository.listBusinesses(filters, pagination.paginated ? pagination : null);
   const live = await attachLiveRatings(rows);
@@ -140,6 +147,21 @@ async function listBusinesses(filters = {}) {
     return { ok: true, status: 200, data, meta: { total, page: pagination.page, pageSize: pagination.pageSize } };
   }
   return { ok: true, status: 200, data };
+}
+
+async function isPubliclyPublished(businessId) {
+  const { rows } = await db.query(
+    `SELECT id FROM businesses
+      WHERE id = $1 AND active
+        AND EXISTS (
+          SELECT 1 FROM business_subscriptions s
+           WHERE s.business_id = businesses.id
+             AND s.status = 'active'
+             AND s.current_period_end > now()
+        )`,
+    [businessId]
+  );
+  return rows.length > 0;
 }
 
 async function listAllBusinesses() {
@@ -234,36 +256,74 @@ async function createBusiness(payload, ownerId = null) {
   const pinHash = await bcrypt.hash(String(pin), 10);
   const tagsStr = Array.isArray(tags) ? tags.join(',') : clean(tags ?? '');
 
-  await businessRepository.createBusiness(
-    {
-      id,
-      name,
-      category: normalizedCategory,
-      categoryId: taxonomy.data?.category_id ?? null,
-      professionCategoryId: taxonomy.data?.profession_category_id ?? null,
-      businessType: normalizedBusinessType,
-      profession: canonicalProfession || null,
-      description,
-      location,
-      rating,
-      reviews,
-      tagsStr,
-      gradient,
-      icon,
-      schedule,
-      logo,
-      phone,
-      facebook,
-      instagram,
-      tiktok,
-      whatsapp,
-      linkedin,
-      pinHash,
-    },
-    ownerId
-  );
+  const rows = await runWithRlsContext({ ...getRlsContext(), creatingBusinessId: id }, async () => {
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows: settings } = await client.query(
+        `SELECT free_registration_enabled, free_registration_starts_at, free_registration_ends_at
+           FROM business_registration_settings
+          WHERE id = 1`
+      );
+      const freeRegistration = settings[0];
+      const freePublication =
+        ownerId &&
+        freeRegistration?.free_registration_enabled &&
+        new Date(freeRegistration.free_registration_starts_at).getTime() <= Date.now() &&
+        new Date(freeRegistration.free_registration_ends_at).getTime() > Date.now();
 
-  const { rows } = await businessRepository.findBusinessById(id);
+      await businessRepository.createBusiness(
+        {
+          id,
+          name,
+          category: normalizedCategory,
+          categoryId: taxonomy.data?.category_id ?? null,
+          professionCategoryId: taxonomy.data?.profession_category_id ?? null,
+          businessType: normalizedBusinessType,
+          profession: canonicalProfession || null,
+          description,
+          location,
+          rating,
+          reviews,
+          tagsStr,
+          gradient,
+          icon,
+          schedule,
+          logo,
+          phone,
+          facebook,
+          instagram,
+          tiktok,
+          whatsapp,
+          linkedin,
+          pinHash,
+        },
+        ownerId,
+        client
+      );
+
+      if (freePublication) {
+        await client.query(
+          `INSERT INTO business_subscriptions
+            (business_id, plan_id, commitment_months, monthly_amount, discount_percent, status,
+             access_source, current_period_start, current_period_end, commitment_ends_at)
+           VALUES ($1, 'monthly', 1, 0, 0, 'active', 'free_registration',
+                   now(), now() + interval '1 month', now() + interval '1 month')`,
+          [id]
+        );
+      }
+
+      const { rows: created } = await client.query('SELECT * FROM businesses WHERE id = $1', [id]);
+      await client.query('COMMIT');
+      return created;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
   await invalidateBusinessCache(id);
   return { ok: true, status: 201, data: safenegocio(rows[0]) };
 }
@@ -533,6 +593,8 @@ async function removeService(businessId, nombre) {
 
 module.exports = {
   safenegocio,
+  invalidateBusinessCache,
+  isPubliclyPublished,
   listBusinesses,
   listAllBusinesses,
   listOwnerBusinesses,

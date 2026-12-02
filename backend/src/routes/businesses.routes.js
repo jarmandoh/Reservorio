@@ -274,6 +274,9 @@ router.delete('/:id', requireAdmin, async (req, res) => {
 // GET /api/businesses/:id/availability  -> público, solo franjas/estado (sin datos personales)
 router.get('/:id/availability', async (req, res) => {
   try {
+    if (!(await businessesService.isPubliclyPublished(req.params.id))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     const result = await businessesService.listAvailability(req.params.id);
     res
       .status(result.status)
@@ -286,6 +289,9 @@ router.get('/:id/availability', async (req, res) => {
 // GET /api/businesses/:id
 router.get('/:id/storefront', async (req, res) => {
   try {
+    if (!(await businessesService.isPubliclyPublished(req.params.id))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     const result = await businessesService.getBusinessById(req.params.id);
     if (result.ok && !result.data.active) {
       return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
@@ -331,6 +337,9 @@ router.post(`/:id/reservations`, requireAuth, reservationValidators, async (req,
     if (!isCustomer && !['admin', 'business-admin', 'owner'].includes(req.authPayload.role)) {
       return res.status(403).json({ ok: false, message: 'Requiere rol cliente o negocio' });
     }
+    if (isCustomer && !(await businessesService.isPubliclyPublished(req.params.id))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     // Solo clientes necesitan estar registrados; admin/business pueden crear slots de prueba
     const body = isCustomer ? { ...req.body, _customerId: req.authPayload.customerId } : req.body;
     const result = await businessesService.createReservation(req.params.id, body);
@@ -345,6 +354,9 @@ router.post(`/:id/reservations`, requireAuth, reservationValidators, async (req,
 // POST /api/businesses/:id/checkout  -> requiere cliente registrado; reserva + customer + booking reales
 router.post('/:id/checkout', requireCustomer, checkoutValidators, async (req, res) => {
   try {
+    if (!(await businessesService.isPubliclyPublished(req.params.id))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     const payload = { ...req.body, _customerId: req.customerId, _customerEmail: req.authPayload?.email };
     const result = await checkoutService.checkoutForBusiness(req.params.id, payload, req.get('Idempotency-Key'));
     if (result.replayed) res.set('Idempotency-Replayed', 'true');

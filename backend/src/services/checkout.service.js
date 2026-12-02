@@ -54,11 +54,19 @@ async function checkoutForBusiness(businessId, payload = {}, idempotencyKey) {
     // La tabla reservations contiene las franjas publicadas por el negocio.
     // Reclamar la fila disponible en vez de insertar otra evita duplicar una
     // franja existente y hace que la condición de carrera sea atómica.
-    const { rows: reservationRows } = await client.query(
+    const { rows: availableReservations } = await client.query(
+      `SELECT id FROM reservations
+       WHERE business_id = $1 AND franja = $2 AND disponibilidad = 'Disponible'
+       LIMIT 1`,
+      [data.businessId, clean(data.franja)]
+    );
+    const actualReservationId = availableReservations[0]?.id;
+    if (!actualReservationId) throw Object.assign(new Error('Franja no disponible'), { status: 409 });
+
+    const reservationClaim = await client.query(
       `UPDATE reservations
        SET disponibilidad = 'Reservado', cliente = $3, telefono = $4, servicio = $5, notas = $6, updated_at = now()
-       WHERE business_id = $1 AND franja = $2 AND disponibilidad = 'Disponible'
-       RETURNING id`,
+       WHERE business_id = $1 AND franja = $2 AND disponibilidad = 'Disponible' AND id = $7`,
       [
         data.businessId,
         clean(data.franja),
@@ -66,10 +74,10 @@ async function checkoutForBusiness(businessId, payload = {}, idempotencyKey) {
         clean(data.telefono),
         clean(data.servicio),
         clean(data.notas),
+        actualReservationId,
       ]
     );
-    const actualReservationId = reservationRows[0]?.id;
-    if (!actualReservationId) throw Object.assign(new Error('Franja no disponible'), { status: 409 });
+    if (reservationClaim.rowCount !== 1) throw Object.assign(new Error('Franja no disponible'), { status: 409 });
 
     let customerId = data.customerId;
     if (customerId) {

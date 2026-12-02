@@ -401,6 +401,112 @@ CREATE TABLE IF NOT EXISTS products (
 );
 CREATE INDEX IF NOT EXISTS idx_products_business_active ON products(business_id, active, name);
 
+CREATE TABLE IF NOT EXISTS subscription_plans (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  commitment_months SMALLINT NOT NULL UNIQUE CHECK (commitment_months IN (1, 6, 12)),
+  base_monthly_price NUMERIC(12, 2) CHECK (base_monthly_price IS NULL OR base_monthly_price >= 0),
+  discount_percent SMALLINT NOT NULL CHECK (discount_percent BETWEEN 0 AND 100),
+  benefits TEXT[] NOT NULL DEFAULT '{}',
+  enabled BOOLEAN NOT NULL DEFAULT false,
+  currency TEXT NOT NULL DEFAULT 'COP',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO subscription_plans (id, name, commitment_months, discount_percent, benefits)
+VALUES
+  ('monthly', 'Mensual', 1, 0, ARRAY['Flexibilidad: renueva mes a mes']),
+  ('semester', 'Semestral', 6, 10, ARRAY['Ahorra 10% cada mes durante el compromiso semestral']),
+  ('annual', 'Anual', 12, 20, ARRAY['Menor costo mensual: ahorra 20% durante el compromiso anual'])
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS business_registration_settings (
+  id SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  free_registration_enabled BOOLEAN NOT NULL DEFAULT false,
+  free_registration_starts_at TIMESTAMPTZ,
+  free_registration_ends_at TIMESTAMPTZ,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (
+    (free_registration_starts_at IS NULL AND free_registration_ends_at IS NULL)
+    OR (free_registration_starts_at IS NOT NULL AND free_registration_ends_at IS NOT NULL
+        AND free_registration_ends_at > free_registration_starts_at)
+  )
+);
+INSERT INTO business_registration_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS business_subscriptions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  plan_id TEXT NOT NULL REFERENCES subscription_plans(id),
+  commitment_months SMALLINT NOT NULL CHECK (commitment_months IN (1, 6, 12)),
+  monthly_amount NUMERIC(12, 2) NOT NULL CHECK (monthly_amount >= 0),
+  discount_percent SMALLINT NOT NULL CHECK (discount_percent BETWEEN 0 AND 100),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'expired', 'cancelled')),
+  access_source TEXT NOT NULL DEFAULT 'paid'
+    CONSTRAINT business_subscriptions_access_source_check
+    CHECK (access_source IN ('paid', 'free_registration')),
+  current_period_start TIMESTAMPTZ,
+  current_period_end TIMESTAMPTZ,
+  commitment_ends_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK (
+    (current_period_start IS NULL AND current_period_end IS NULL)
+    OR (current_period_start IS NOT NULL AND current_period_end IS NOT NULL
+        AND current_period_end > current_period_start)
+  )
+);
+UPDATE business_subscriptions
+  SET status = CASE WHEN status = 'active' THEN 'expired' ELSE status END,
+      access_source = 'paid',
+      updated_at = now()
+WHERE access_source = 'legacy_grace';
+ALTER TABLE business_subscriptions
+ DROP CONSTRAINT IF EXISTS business_subscriptions_access_source_check;
+ALTER TABLE business_subscriptions
+ ADD CONSTRAINT business_subscriptions_access_source_check
+ CHECK (access_source IN ('paid', 'free_registration'));
+CREATE INDEX IF NOT EXISTS idx_business_subscriptions_business_period
+  ON business_subscriptions(business_id, current_period_end DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_business_subscriptions_open_business
+  ON business_subscriptions(business_id) WHERE status IN ('pending', 'active');
+
+CREATE TABLE IF NOT EXISTS business_subscription_payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  subscription_id UUID NOT NULL REFERENCES business_subscriptions(id) ON DELETE CASCADE,
+  idempotency_key TEXT NOT NULL,
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+  currency TEXT NOT NULL DEFAULT 'COP',
+  transfer_reference TEXT NOT NULL,
+  period_start TIMESTAMPTZ NOT NULL,
+  period_end TIMESTAMPTZ NOT NULL CHECK (period_end > period_start),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  admin_note TEXT NOT NULL DEFAULT '',
+  reviewed_by TEXT,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (subscription_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_subscription_payments_status_created
+  ON business_subscription_payments(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_subscription_payments_subscription_period
+  ON business_subscription_payments(subscription_id, period_start DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_payment_transfer_reference
+  ON business_subscription_payments(lower(transfer_reference))
+  WHERE status IN ('pending', 'approved');
+
+CREATE TABLE IF NOT EXISTS owner_notifications (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id TEXT NOT NULL REFERENCES owners(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  read_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_owner_notifications_unread
+  ON owner_notifications(owner_id, created_at DESC) WHERE read_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS ratings (
   id SERIAL PRIMARY KEY,
   business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
@@ -625,6 +731,9 @@ LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('app.rls.owner_id', true
 CREATE OR REPLACE FUNCTION app_rls_customer_id() RETURNS text
 LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('app.rls.customer_id', true), '') $$;
 
+CREATE OR REPLACE FUNCTION app_rls_creating_business_id() RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('app.rls.creating_business_id', true), '') $$;
+
 CREATE OR REPLACE FUNCTION app_rls_business_access(target_business_id text) RETURNS boolean
 LANGUAGE sql STABLE AS $$
   SELECT app_rls_role() = 'admin'
@@ -652,6 +761,11 @@ ALTER TABLE schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tags ENABLE ROW LEVEL SECURITY;
 ALTER TABLE business_tags ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE subscription_plans ENABLE ROW LEVEL SECURITY;
+ALTER TABLE business_registration_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE business_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE business_subscription_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE owner_notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ratings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE idempotency_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payment_webhook_events ENABLE ROW LEVEL SECURITY;
@@ -674,6 +788,11 @@ ALTER TABLE schedules FORCE ROW LEVEL SECURITY;
 ALTER TABLE tags FORCE ROW LEVEL SECURITY;
 ALTER TABLE business_tags FORCE ROW LEVEL SECURITY;
 ALTER TABLE products FORCE ROW LEVEL SECURITY;
+ALTER TABLE subscription_plans FORCE ROW LEVEL SECURITY;
+ALTER TABLE business_registration_settings FORCE ROW LEVEL SECURITY;
+ALTER TABLE business_subscriptions FORCE ROW LEVEL SECURITY;
+ALTER TABLE business_subscription_payments FORCE ROW LEVEL SECURITY;
+ALTER TABLE owner_notifications FORCE ROW LEVEL SECURITY;
 ALTER TABLE ratings FORCE ROW LEVEL SECURITY;
 ALTER TABLE idempotency_requests FORCE ROW LEVEL SECURITY;
 ALTER TABLE payment_webhook_events FORCE ROW LEVEL SECURITY;
@@ -687,26 +806,84 @@ BEGIN
     'businesses', 'business_owners', 'owners', 'services', 'reservations',
     'customers', 'customer_login_codes', 'bookings', 'notifications', 'payments',
     'analytics_events', 'categories', 'business_categories', 'schedules', 'tags',
-    'business_tags', 'products', 'ratings', 'idempotency_requests', 'payment_webhook_events'
+    'business_tags', 'products', 'subscription_plans', 'business_registration_settings',
+    'business_subscriptions', 'business_subscription_payments', 'owner_notifications',
+    'ratings', 'idempotency_requests', 'payment_webhook_events'
   ] LOOP
     EXECUTE format('DROP POLICY IF EXISTS %I ON %I', table_name || '_rls', table_name);
   END LOOP;
 END $$;
 
+DROP POLICY IF EXISTS businesses_create_owner_rls ON businesses;
+DROP POLICY IF EXISTS subscription_plans_read ON subscription_plans;
+DROP POLICY IF EXISTS subscription_plans_admin ON subscription_plans;
+DROP POLICY IF EXISTS business_registration_settings_read ON business_registration_settings;
+DROP POLICY IF EXISTS business_registration_settings_admin ON business_registration_settings;
+DROP POLICY IF EXISTS business_subscriptions_rls ON business_subscriptions;
+DROP POLICY IF EXISTS business_subscriptions_owner_read ON business_subscriptions;
+DROP POLICY IF EXISTS business_subscriptions_business_admin_read ON business_subscriptions;
+DROP POLICY IF EXISTS business_subscriptions_admin_write ON business_subscriptions;
+DROP POLICY IF EXISTS business_subscriptions_anon_read ON business_subscriptions;
+DROP POLICY IF EXISTS business_subscriptions_owner_insert ON business_subscriptions;
+DROP POLICY IF EXISTS business_subscription_payments_admin ON business_subscription_payments;
+DROP POLICY IF EXISTS business_subscription_payments_owner_read ON business_subscription_payments;
+DROP POLICY IF EXISTS business_subscription_payments_owner_insert ON business_subscription_payments;
+DROP POLICY IF EXISTS owner_notifications_admin ON owner_notifications;
+DROP POLICY IF EXISTS owner_notifications_owner_read ON owner_notifications;
+DROP POLICY IF EXISTS owner_notifications_owner_update ON owner_notifications;
+DROP POLICY IF EXISTS reservations_customer_read_available ON reservations;
+DROP POLICY IF EXISTS reservations_customer_claim_slot ON reservations;
+
+CREATE OR REPLACE FUNCTION app_rls_business_published(target_business_id text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM business_subscriptions s
+     WHERE s.business_id = target_business_id
+       AND s.status = 'active'
+       AND s.current_period_end > now()
+  );
+$$;
+
 CREATE POLICY businesses_rls ON businesses USING (
-  (app_rls_role() = 'anon' AND active)
+  (app_rls_role() IN ('anon', 'customer') AND active AND app_rls_business_published(id))
   OR app_rls_business_access(id)
 );
+DROP POLICY IF EXISTS businesses_create_owner_rls ON businesses;
+CREATE POLICY businesses_create_owner_rls ON businesses FOR INSERT
+  WITH CHECK (
+    app_rls_role() = 'admin'
+    OR (app_rls_role() = 'owner' AND id = app_rls_creating_business_id())
+  );
 CREATE POLICY business_owners_rls ON business_owners USING (
   app_rls_role() = 'admin' OR owner_id = app_rls_owner_id() OR business_id = app_rls_business_id()
 );
 CREATE POLICY owners_rls ON owners USING (app_rls_role() IN ('admin', 'auth') OR id = app_rls_owner_id());
 CREATE POLICY services_rls ON services USING (
-  (app_rls_role() IN ('anon', 'customer') AND active) OR app_rls_business_access(business_id)
+  (app_rls_role() IN ('anon', 'customer') AND active AND app_rls_business_published(business_id))
+  OR app_rls_business_access(business_id)
 );
 CREATE POLICY reservations_rls ON reservations USING (
-  app_rls_role() = 'anon' OR app_rls_business_access(business_id)
+  (app_rls_role() = 'anon' AND app_rls_business_published(business_id))
+  OR app_rls_business_access(business_id)
 );
+CREATE POLICY reservations_customer_read_available ON reservations
+  FOR SELECT USING (
+    app_rls_role() = 'customer'
+    AND disponibilidad = 'Disponible'
+    AND app_rls_business_published(business_id)
+  );
+CREATE POLICY reservations_customer_claim_slot ON reservations
+  FOR UPDATE USING (
+    app_rls_role() = 'customer'
+    AND disponibilidad = 'Disponible'
+    AND app_rls_business_published(business_id)
+  )
+  WITH CHECK (
+    app_rls_role() = 'customer'
+    AND disponibilidad = 'Reservado'
+    AND app_rls_business_published(business_id)
+  );
 CREATE POLICY customers_rls ON customers USING (
   app_rls_role() IN ('admin', 'auth')
   OR id = app_rls_customer_id()
@@ -739,18 +916,118 @@ CREATE POLICY analytics_events_rls ON analytics_events USING (
 );
 CREATE POLICY categories_rls ON categories USING (true);
 CREATE POLICY business_categories_rls ON business_categories USING (
-  app_rls_role() = 'anon' OR app_rls_business_access(business_id)
+  (app_rls_role() = 'anon' AND app_rls_business_published(business_id))
+  OR app_rls_business_access(business_id)
 );
 CREATE POLICY schedules_rls ON schedules USING (
-  app_rls_role() = 'anon' OR app_rls_business_access(business_id)
+  (app_rls_role() = 'anon' AND app_rls_business_published(business_id))
+  OR app_rls_business_access(business_id)
 );
 CREATE POLICY tags_rls ON tags USING (true);
 CREATE POLICY business_tags_rls ON business_tags USING (
-  app_rls_role() = 'anon' OR app_rls_business_access(business_id)
+  (app_rls_role() = 'anon' AND app_rls_business_published(business_id))
+  OR app_rls_business_access(business_id)
 );
 CREATE POLICY products_rls ON products USING (
-  (app_rls_role() = 'anon' AND active) OR app_rls_business_access(business_id)
+  (app_rls_role() = 'anon' AND active AND app_rls_business_published(business_id))
+  OR app_rls_business_access(business_id)
 );
-CREATE POLICY ratings_rls ON ratings USING (app_rls_role() IN ('admin', 'anon') OR app_rls_business_access(business_id));
-CREATE POLICY idempotency_requests_rls ON idempotency_requests USING (app_rls_role() IN ('admin', 'anon'));
+CREATE POLICY subscription_plans_read ON subscription_plans FOR SELECT USING (true);
+CREATE POLICY subscription_plans_admin ON subscription_plans FOR ALL
+  USING (app_rls_role() = 'admin') WITH CHECK (app_rls_role() = 'admin');
+CREATE POLICY business_registration_settings_read ON business_registration_settings
+  FOR SELECT USING (true);
+CREATE POLICY business_registration_settings_admin ON business_registration_settings
+  FOR ALL USING (app_rls_role() = 'admin') WITH CHECK (app_rls_role() = 'admin');
+CREATE POLICY business_subscription_payments_admin ON business_subscription_payments
+  FOR ALL USING (app_rls_role() = 'admin') WITH CHECK (app_rls_role() = 'admin');
+CREATE POLICY business_subscription_payments_owner_read ON business_subscription_payments
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM business_subscriptions s
+      WHERE s.id = subscription_id AND app_rls_business_access(s.business_id)
+    )
+  );
+CREATE POLICY owner_notifications_admin ON owner_notifications
+  FOR ALL USING (app_rls_role() = 'admin') WITH CHECK (app_rls_role() = 'admin');
+CREATE POLICY owner_notifications_owner_read ON owner_notifications
+  FOR SELECT USING (
+    app_rls_role() = 'owner' AND owner_id = app_rls_owner_id()
+  );
+CREATE POLICY owner_notifications_owner_update ON owner_notifications
+  FOR UPDATE USING (app_rls_role() = 'owner' AND owner_id = app_rls_owner_id())
+  WITH CHECK (app_rls_role() = 'owner' AND owner_id = app_rls_owner_id());
+CREATE POLICY business_subscriptions_owner_read ON business_subscriptions
+  FOR SELECT USING (
+    app_rls_role() = 'owner' AND app_rls_business_access(business_id)
+  );
+CREATE POLICY business_subscriptions_business_admin_read ON business_subscriptions
+  FOR SELECT USING (
+    app_rls_role() = 'business-admin' AND business_id = app_rls_business_id()
+  );
+CREATE POLICY business_subscriptions_admin_write ON business_subscriptions
+  FOR ALL USING (app_rls_role() = 'admin') WITH CHECK (app_rls_role() = 'admin');
+CREATE POLICY business_subscriptions_anon_read ON business_subscriptions
+  FOR SELECT USING (
+    app_rls_role() IN ('anon', 'customer') AND status = 'active' AND current_period_end > now()
+  );
+CREATE POLICY business_subscriptions_owner_insert ON business_subscriptions
+  FOR INSERT WITH CHECK (
+    app_rls_role() = 'owner'
+    AND app_rls_business_access(business_id)
+    AND (
+      (status = 'pending' AND access_source = 'paid'
+       AND current_period_start IS NULL AND current_period_end IS NULL AND monthly_amount > 0)
+      OR
+      (status = 'active' AND access_source = 'free_registration'
+       AND app_rls_creating_business_id() = business_id
+       AND EXISTS (
+         SELECT 1 FROM business_registration_settings setting
+          WHERE setting.id = 1 AND setting.free_registration_enabled
+            AND setting.free_registration_starts_at <= now()
+            AND setting.free_registration_ends_at > now()
+       ))
+    )
+  );
+CREATE POLICY business_subscription_payments_owner_insert ON business_subscription_payments
+  FOR INSERT WITH CHECK (
+    app_rls_role() IN ('owner', 'business-admin')
+    AND status = 'pending'
+    AND EXISTS (
+      SELECT 1 FROM business_subscriptions s
+      WHERE s.id = subscription_id AND app_rls_business_access(s.business_id)
+        AND amount = s.monthly_amount
+    )
+  );
+CREATE POLICY ratings_rls ON ratings USING (
+  app_rls_role() = 'admin'
+  OR (app_rls_role() = 'anon' AND app_rls_business_published(business_id))
+  OR app_rls_business_access(business_id)
+);
+CREATE POLICY idempotency_requests_rls ON idempotency_requests
+  USING (
+    app_rls_role() IN ('admin', 'anon')
+    OR (
+      app_rls_role() = 'customer'
+      AND scope LIKE '%:' || app_rls_customer_id()
+    )
+  );
 CREATE POLICY payment_webhook_events_rls ON payment_webhook_events USING (app_rls_role() IN ('admin', 'anon'));
+
+DO $$
+DECLARE
+  table_name text;
+  role_name text;
+BEGIN
+  FOREACH table_name IN ARRAY ARRAY[
+    'business_registration_settings', 'business_subscriptions',
+    'business_subscription_payments', 'owner_notifications'
+  ] LOOP
+    EXECUTE format('REVOKE ALL ON TABLE %I FROM PUBLIC', table_name);
+    FOREACH role_name IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+      IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
+        EXECUTE format('REVOKE ALL ON TABLE %I FROM %I', table_name, role_name);
+      END IF;
+    END LOOP;
+  END LOOP;
+END $$;

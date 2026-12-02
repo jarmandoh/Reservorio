@@ -63,6 +63,10 @@
     />
   }
 
+  @if (tab() === 'suscripciones') {
+    <app-admin-subscriptions [token]="adminToken()" />
+  }
+
   <!-- ══ TAB: RESERVAS ═══════════════════════════════════════════ -->
   @if (tab() === 'reservas') {
     <div class="flex-1 p-4 sm:p-6 flex flex-col gap-5 max-w-6xl mx-auto w-full">

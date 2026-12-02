@@ -136,11 +136,22 @@ function createIdempotencyDb() {
       return { rows: [], rowCount: payment ? 1 : 0 };
     }
 
+    if (text.startsWith('SELECT id FROM reservations')) {
+      const row = state.reservations.find(
+        reservation =>
+          reservation.business_id === values[0] &&
+          reservation.franja === values[1] &&
+          reservation.disponibilidad === 'Disponible'
+      );
+      return { rows: row ? [{ id: row.id }] : [], rowCount: row ? 1 : 0 };
+    }
+
     if (text.startsWith("UPDATE reservations SET disponibilidad = 'Reservado'")) {
       const row = state.reservations.find(
         reservation =>
           reservation.business_id === values[0] &&
           reservation.franja === values[1] &&
+          reservation.id === values[6] &&
           reservation.disponibilidad === 'Disponible'
       );
       if (!row) return { rows: [], rowCount: 0 };

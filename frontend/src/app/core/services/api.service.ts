@@ -29,6 +29,17 @@ import { Categoria } from '../models/categorias.model';
 import { Business, NewBusinessPayload } from '../models/business.model';
 import { CatalogProduct, CloudinaryUploadedImage, CloudinaryUploadSignature } from '../models/catalog.model';
 import { Owner, OwnerAuthPayload } from '../models/owner.model';
+import {
+  AdminSubscription,
+  BusinessRegistrationSettings,
+  BusinessSubscription,
+  OwnerNotification,
+  SubscriptionOwner,
+  SubscriptionPaymentReview,
+  SubscriptionPlan,
+  SubscriptionPlanId,
+  TransferInformation,
+} from '../models/subscription.model';
 import { OfflineService } from './offline.service';
 
 export interface BusinessQuery {
@@ -497,10 +508,12 @@ export class ApiService {
   }
 
   getBookings(token?: string): Observable<BookingRecord[]> {
-    return this.http.get<ApiResponse<BookingRecord[]>>(`${this.base}/bookings`, token ? this.authHeader(token) : {}).pipe(
-      map(r => r.data ?? []),
-      catchError(this.handleError)
-    );
+    return this.http
+      .get<ApiResponse<BookingRecord[]>>(`${this.base}/bookings`, token ? this.authHeader(token) : {})
+      .pipe(
+        map(r => r.data ?? []),
+        catchError(this.handleError)
+      );
   }
 
   createBooking(payload: BookingRequest): Observable<ApiResponse<BookingRecord>> {
@@ -591,6 +604,172 @@ export class ApiService {
   markPaymentStatus(paymentId: string, status: PaymentStatus, token: string): Observable<ApiResponse<Payment>> {
     return this.http
       .patch<ApiResponse<Payment>>(`${this.base}/payments/${paymentId}`, { status }, this.authHeader(token))
+      .pipe(catchError(this.handleError));
+  }
+
+  getSubscriptionPlans(): Observable<SubscriptionPlan[]> {
+    return this.http.get<ApiResponse<SubscriptionPlan[]>>(`${this.base}/subscriptions/plans`).pipe(
+      map(response => response.data ?? []),
+      catchError(this.handleError)
+    );
+  }
+
+  getSubscriptionTransferInformation(token: string): Observable<TransferInformation> {
+    return this.http
+      .get<ApiResponse<TransferInformation>>(`${this.base}/subscriptions/transfer-info`, this.authHeader(token))
+      .pipe(
+        map(response => response.data!),
+        catchError(this.handleError)
+      );
+  }
+
+  getBusinessSubscription(businessId: string, token: string): Observable<BusinessSubscription | null> {
+    return this.http
+      .get<ApiResponse<BusinessSubscription | null>>(
+        `${this.base}/subscriptions/${encodeURIComponent(businessId)}`,
+        this.authHeader(token)
+      )
+      .pipe(
+        map(response => response.data ?? null),
+        catchError(this.handleError)
+      );
+  }
+
+  requestSubscriptionPayment(
+    businessId: string,
+    payload: { planId: SubscriptionPlanId; transferReference: string; idempotencyKey: string },
+    token: string
+  ): Observable<ApiResponse> {
+    return this.http
+      .post<ApiResponse>(
+        `${this.base}/subscriptions/${encodeURIComponent(businessId)}/payments`,
+        payload,
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
+  }
+
+  getOwnerNotifications(token: string): Observable<OwnerNotification[]> {
+    return this.http
+      .get<ApiResponse<OwnerNotification[]>>(`${this.base}/subscriptions/notifications`, this.authHeader(token))
+      .pipe(
+        map(response => response.data ?? []),
+        catchError(this.handleError)
+      );
+  }
+
+  markOwnerNotificationRead(id: string, token: string): Observable<ApiResponse> {
+    return this.http
+      .patch<ApiResponse>(
+        `${this.base}/subscriptions/notifications/${encodeURIComponent(id)}/read`,
+        {},
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
+  }
+
+  getAdminSubscriptionPlans(token: string): Observable<SubscriptionPlan[]> {
+    return this.http
+      .get<ApiResponse<SubscriptionPlan[]>>(`${this.base}/subscriptions/admin/plans`, this.authHeader(token))
+      .pipe(
+        map(response => response.data ?? []),
+        catchError(this.handleError)
+      );
+  }
+
+  updateAdminSubscriptionPlan(
+    id: SubscriptionPlanId,
+    payload: Pick<SubscriptionPlan, 'baseMonthlyPrice' | 'benefits' | 'enabled'>,
+    token: string
+  ): Observable<ApiResponse<SubscriptionPlan>> {
+    return this.http
+      .put<ApiResponse<SubscriptionPlan>>(
+        `${this.base}/subscriptions/admin/plans/${id}`,
+        payload,
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
+  }
+
+  getFreeRegistrationSettings(token: string): Observable<BusinessRegistrationSettings> {
+    return this.http
+      .get<ApiResponse<BusinessRegistrationSettings>>(
+        `${this.base}/subscriptions/admin/free-registration`,
+        this.authHeader(token)
+      )
+      .pipe(
+        map(response => response.data!),
+        catchError(this.handleError)
+      );
+  }
+
+  updateFreeRegistrationSettings(
+    settings: Pick<BusinessRegistrationSettings, 'enabled' | 'startsAt' | 'endsAt'>,
+    token: string
+  ): Observable<ApiResponse<BusinessRegistrationSettings>> {
+    return this.http
+      .put<ApiResponse<BusinessRegistrationSettings>>(
+        `${this.base}/subscriptions/admin/free-registration`,
+        settings,
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
+  }
+
+  getAdminSubscriptionPayments(token: string): Observable<SubscriptionPaymentReview[]> {
+    return this.http
+      .get<ApiResponse<SubscriptionPaymentReview[]>>(
+        `${this.base}/subscriptions/admin/payments`,
+        this.authHeader(token)
+      )
+      .pipe(
+        map(response => response.data ?? []),
+        catchError(this.handleError)
+      );
+  }
+
+  reviewSubscriptionPayment(
+    id: string,
+    payload: { status: 'approved' | 'rejected'; adminNote: string },
+    token: string
+  ): Observable<ApiResponse> {
+    return this.http
+      .patch<ApiResponse>(
+        `${this.base}/subscriptions/admin/payments/${encodeURIComponent(id)}`,
+        payload,
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
+  }
+
+  getAdminSubscriptions(token: string): Observable<AdminSubscription[]> {
+    return this.http
+      .get<ApiResponse<AdminSubscription[]>>(`${this.base}/subscriptions/admin/subscriptions`, this.authHeader(token))
+      .pipe(
+        map(response => response.data ?? []),
+        catchError(this.handleError)
+      );
+  }
+
+  getSubscriptionOwners(token: string): Observable<SubscriptionOwner[]> {
+    return this.http
+      .get<ApiResponse<SubscriptionOwner[]>>(`${this.base}/subscriptions/admin/owners`, this.authHeader(token))
+      .pipe(
+        map(response => response.data ?? []),
+        catchError(this.handleError)
+      );
+  }
+
+  sendOwnerNotification(
+    payload: { ownerId?: string; title: string; message: string },
+    token: string
+  ): Observable<ApiResponse<{ sent: number }>> {
+    return this.http
+      .post<ApiResponse<{ sent: number }>>(
+        `${this.base}/subscriptions/admin/notifications`,
+        payload,
+        this.authHeader(token)
+      )
       .pipe(catchError(this.handleError));
   }
 

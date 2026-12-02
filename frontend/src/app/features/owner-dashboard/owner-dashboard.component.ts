@@ -9,13 +9,21 @@ import { ToastService } from '../../core/services/toast.service';
 import { Business } from '../../core/models/business.model';
 import { BusinessFormComponent } from '../../shared/components/business-form/business-form.component';
 import { BusinessListComponent } from '../../shared/components/business-list/business-list.component';
+import { OwnerNotificationsComponent } from './owner-notifications.component';
 
 type OwnerSection =
   'dashboard' | 'businesses' | 'reservations' | 'services' | 'products' | 'analytics' | 'profile' | 'settings';
 
 @Component({
   selector: 'app-owner-dashboard',
-  imports: [CommonModule, ReactiveFormsModule, BusinessFormComponent, BusinessListComponent, RouterLink],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    BusinessFormComponent,
+    BusinessListComponent,
+    OwnerNotificationsComponent,
+    RouterLink,
+  ],
   template: `
     <div class="min-h-screen bg-surface">
       <!-- Top bar (mobile) -->
@@ -192,6 +200,8 @@ type OwnerSection =
               </button>
             } -->
           </header>
+
+          <app-owner-notifications [token]="ownerToken" />
 
           <!-- KPI row -->
           @if (activeSection() === 'dashboard') {
@@ -371,6 +381,10 @@ export class OwnerDashboardComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(ToastService);
+
+  get ownerToken(): string {
+    return this.auth.getOwnerToken() ?? '';
+  }
 
   readonly businesses = signal<Business[]>([]);
   readonly loading = signal(true);

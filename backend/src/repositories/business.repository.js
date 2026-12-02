@@ -6,7 +6,16 @@ const { clean } = require('../middleware/sanitize');
 function buildBusinessWhereClauses(filters = {}) {
   const { q, category, tags, location, interest } = filters;
   const values = [];
-  const clauses = ['b.active = true'];
+  const clauses = [
+    'b.active = true',
+    `EXISTS (
+      SELECT 1
+        FROM business_subscriptions subscription
+       WHERE subscription.business_id = b.id
+         AND subscription.status = 'active'
+         AND subscription.current_period_end > now()
+    )`,
+  ];
 
   const categoryId = Number(filters.categoryId);
   if (Number.isInteger(categoryId) && categoryId > 0) {
@@ -175,7 +184,7 @@ async function findCategorySelection(categoryId, professionCategoryId = null) {
   );
 }
 
-async function createBusiness(payload, ownerId = null) {
+async function createBusiness(payload, ownerId = null, queryable = db) {
   const {
     id,
     name,
@@ -202,7 +211,7 @@ async function createBusiness(payload, ownerId = null) {
     pinHash,
   } = payload;
 
-  const result = await db.query(
+  const result = await queryable.query(
     `INSERT INTO businesses
        (id, name, category, category_id, profession_category_id, business_type, profession, description, location, rating, reviews,
         tags, gradient, icon, schedule, logo, phone,
@@ -238,7 +247,7 @@ async function createBusiness(payload, ownerId = null) {
   );
 
   if (ownerId) {
-    await db.query('INSERT INTO business_owners (business_id, owner_id) VALUES ($1, $2)', [id, ownerId]);
+    await queryable.query('INSERT INTO business_owners (business_id, owner_id) VALUES ($1, $2)', [id, ownerId]);
   }
 
   return result;

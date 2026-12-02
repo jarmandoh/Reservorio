@@ -202,6 +202,44 @@ describe('Businesses routes', () => {
     expect(response.body.data[1]).not.toHaveProperty('servicio');
   });
 
+  test('GET /api/businesses/:id/availability hides an expired business', async () => {
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    const response = await request(app).get('/api/businesses/negocio1/availability');
+
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe('Tienda no disponible.');
+    expect(db.query).toHaveBeenCalledTimes(1);
+  });
+
+  test('POST /api/businesses/:id/reservations blocks customers when a business is unpublished', async () => {
+    const token = sign({ role: 'customer', customerId: 'customer1' });
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    const response = await request(app)
+      .post('/api/businesses/negocio1/reservations')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ franja: '10:00', cliente: 'Cliente', telefono: '123456789' });
+
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe('Tienda no disponible.');
+    expect(db.query).toHaveBeenCalledTimes(1);
+  });
+
+  test('POST /api/businesses/:id/checkout blocks customers when a business is unpublished', async () => {
+    const token = sign({ role: 'customer', customerId: 'customer1' });
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    const response = await request(app)
+      .post('/api/businesses/negocio1/checkout')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ franja: '10:00', cliente: 'Cliente', telefono: '123456789' });
+
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe('Tienda no disponible.');
+    expect(db.query).toHaveBeenCalledTimes(1);
+  });
+
   test('PUT /api/businesses/:id/reservations/:row accepts estado Cancelado', async () => {
     const token = sign({ role: 'business-admin', businessId: 'negocio1' });
     db.query.mockResolvedValue({ rows: [{ id: 1, franja: '10:00', business_id: 'negocio1' }], rowCount: 1 });
