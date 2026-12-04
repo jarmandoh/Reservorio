@@ -36,6 +36,10 @@
           <span class="material-icons-round" aria-hidden="true">phone</span>
           <input type="tel" class="form-input" formControlName="phone" />
         </div>
+        <label class="mt-2 flex items-center gap-2 text-sm text-on-surface-variant">
+          <input type="checkbox" formControlName="phoneContactEnabled" [disabled]="!profileForm.value.phone?.trim()" />
+          Mostrar teléfono como contacto público
+        </label>
       </div>
     </div>
     <div>
@@ -54,6 +58,14 @@
       <p class="text-xs text-on-surface-variant mt-1">
         Incluye el código de país, sin espacios ni signos. Ejemplo: 573001234567.
       </p>
+      <label class="mt-2 flex items-center gap-2 text-sm text-on-surface-variant">
+        <input
+          type="checkbox"
+          formControlName="whatsappContactEnabled"
+          [disabled]="!profileForm.value.whatsapp?.trim()"
+        />
+        Mostrar WhatsApp como contacto público
+      </label>
     </div>
     <div>
       <label class="form-label" for="business-cover">Foto real del local</label>

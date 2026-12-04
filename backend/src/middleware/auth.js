@@ -4,6 +4,8 @@ const { verify } = require('./jwt');
 const db = require('../db');
 const { runWithRlsContext } = require('../db-context');
 const { resolveAuthPayload } = require('../services/supabase-auth.service');
+const { isAccountActive } = require('../services/account-status.service');
+const logger = require('../logger');
 
 function getBearerToken(req) {
   const header = String(req.headers.authorization || '');
@@ -19,19 +21,35 @@ async function resolveToken(token) {
   }
 }
 
+async function ensureActiveAccount(payload, res) {
+  if (payload.role !== 'owner' && payload.role !== 'customer') return true;
+
+  const accountId = payload.role === 'owner' ? payload.ownerId : payload.customerId;
+  try {
+    if (await isAccountActive(payload.role, accountId)) return true;
+    res.status(403).json({ ok: false, message: 'La cuenta está bloqueada o ya no está disponible.' });
+  } catch (error) {
+    logger.error('[auth] account status check failed:', error.message);
+    res.status(503).json({ ok: false, message: 'No se pudo verificar el estado de la cuenta.' });
+  }
+  return false;
+}
+
 function requireAuth(req, res, next) {
   const token = getBearerToken(req);
   if (!token) {
     return res.status(401).json({ ok: false, message: 'Token requerido' });
   }
 
-  return resolveToken(token)
-    .then(payload => {
+  return resolveToken(token).then(
+    async payload => {
       if (!payload) return res.status(401).json({ ok: false, message: 'Token invalido o expirado' });
+      if (!(await ensureActiveAccount(payload, res))) return;
       req.authPayload = payload;
       return runWithRlsContext(req.authPayload, next);
-    })
-    .catch(() => res.status(401).json({ ok: false, message: 'Token invalido o expirado' }));
+    },
+    () => res.status(401).json({ ok: false, message: 'Token invalido o expirado' })
+  );
 }
 
 function requireAdmin(req, res, next) {
@@ -119,16 +137,18 @@ async function requireBusinessAuth(req, res, next) {
     return res.status(401).json({ ok: false, message: 'Token requerido' });
   }
 
-  return resolveToken(token)
-    .then(async payload => {
+  return resolveToken(token).then(
+    async payload => {
       if (!payload) return res.status(401).json({ ok: false, message: 'Token invalido o expirado' });
+      if (!(await ensureActiveAccount(payload, res))) return;
       req.authPayload = payload;
       return runWithRlsContext(req.authPayload, async () => {
         if (!(await canAccessBusiness(req, res))) return;
         next();
       });
-    })
-    .catch(() => res.status(401).json({ ok: false, message: 'Token invalido o expirado' }));
+    },
+    () => res.status(401).json({ ok: false, message: 'Token invalido o expirado' })
+  );
 }
 
 module.exports = {

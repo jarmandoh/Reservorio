@@ -48,8 +48,23 @@ async function checkoutForBusiness(businessId, payload = {}, idempotencyKey) {
   try {
     client = await db.connect();
     await client.query('BEGIN');
-    const { rows: businessRows } = await client.query('SELECT id FROM businesses WHERE id = $1', [data.businessId]);
+    const { rows: businessRows } = await client.query(
+      `SELECT b.id, b.reservations_enabled
+         FROM businesses b
+        WHERE b.id = $1
+          AND b.active
+          AND EXISTS (
+            SELECT 1 FROM business_subscriptions s
+             WHERE s.business_id = b.id
+               AND s.status = 'active'
+               AND s.current_period_end > now()
+          )`,
+      [data.businessId]
+    );
     if (!businessRows.length) throw Object.assign(new Error('Negocio no encontrado'), { status: 404 });
+    if (!businessRows[0].reservations_enabled) {
+      throw Object.assign(new Error('Las reservas están desactivadas para este negocio.'), { status: 409 });
+    }
 
     // La tabla reservations contiene las franjas publicadas por el negocio.
     // Reclamar la fila disponible en vez de insertar otra evita duplicar una

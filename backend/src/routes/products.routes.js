@@ -6,6 +6,7 @@ const { body, param } = require('express-validator');
 const { requireBusinessAuth } = require('../middleware/auth');
 const { handleValidation } = require('../middleware/validation');
 const db = require('../db');
+const businessesService = require('../services/businesses.service');
 
 const router = express.Router({ mergeParams: true });
 const productImagePrefix = businessId => `reservorio/${businessId}/products/`;
@@ -54,6 +55,9 @@ const productBodyValidators = [
 
 router.get('/', businessIdValidator, async (req, res) => {
   try {
+    if (!(await businessesService.isPubliclyPublished(req.params.businessId))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     const { rows } = await db.query(
       `SELECT id, business_id AS "businessId", name, description, category, price::float8 AS price,
               image_url AS "imageUrl", image_public_id AS "imagePublicId", active

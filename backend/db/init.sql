@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS businesses (
   tiktok      TEXT NOT NULL DEFAULT '',
   whatsapp    TEXT NOT NULL DEFAULT '',
   linkedin    TEXT NOT NULL DEFAULT '',
+  reservations_enabled BOOLEAN NOT NULL DEFAULT false,
+  reservation_payment_required BOOLEAN NOT NULL DEFAULT false,
+  phone_contact_enabled BOOLEAN NOT NULL DEFAULT false,
+  whatsapp_contact_enabled BOOLEAN NOT NULL DEFAULT false,
   active      BOOLEAN NOT NULL DEFAULT true,
   pin_hash    TEXT NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -46,9 +50,20 @@ CREATE TABLE IF NOT EXISTS owners (
   id            TEXT PRIMARY KEY,
   name          TEXT NOT NULL,
   email         TEXT NOT NULL UNIQUE,
+  phone         TEXT NOT NULL DEFAULT '',
+  is_active     BOOLEAN NOT NULL DEFAULT true,
+  supabase_user_id UUID,
   password_hash TEXT NOT NULL,
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+ALTER TABLE owners ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE owners ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE owners ADD COLUMN IF NOT EXISTS supabase_user_id UUID;
+ALTER TABLE owners ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE UNIQUE INDEX IF NOT EXISTS idx_owners_supabase_user_id_unique
+  ON owners(supabase_user_id) WHERE supabase_user_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS business_owners (
   business_id TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
@@ -85,13 +100,21 @@ CREATE TABLE IF NOT EXISTS customers (
   name        TEXT NOT NULL,
   email       TEXT NOT NULL UNIQUE,
   phone       TEXT NOT NULL DEFAULT '',
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+  is_active   BOOLEAN NOT NULL DEFAULT true,
+  supabase_user_id UUID,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 -- Campos de consentimiento incluidos en la baseline del esquema.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS data_consent BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS marketing_consent BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS supabase_user_id UUID;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customers_supabase_user_id_unique
+  ON customers(supabase_user_id) WHERE supabase_user_id IS NOT NULL;
 
 -- Cuentas locales para pruebas. Actívalas explícitamente con SEED_TEST_USERS=on.
 DO $$
@@ -303,17 +326,36 @@ ALTER TABLE businesses ADD COLUMN IF NOT EXISTS cancellation_policy TEXT NOT NUL
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS store_cover_image TEXT NOT NULL DEFAULT '';
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS business_type TEXT NOT NULL DEFAULT 'appointment';
 ALTER TABLE businesses ADD COLUMN IF NOT EXISTS profession TEXT;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS reservations_enabled BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS reservation_payment_required BOOLEAN NOT NULL DEFAULT false;
 
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-     WHERE conname = 'businesses_business_type_check'
-       AND conrelid = 'businesses'::regclass
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'businesses'
+       AND column_name = 'phone_contact_enabled'
   ) THEN
-    ALTER TABLE businesses ADD CONSTRAINT businesses_business_type_check
-      CHECK (business_type IN ('appointment', 'onsite_service'));
+    ALTER TABLE businesses ADD COLUMN phone_contact_enabled BOOLEAN NOT NULL DEFAULT false;
+    UPDATE businesses SET phone_contact_enabled = NULLIF(BTRIM(phone), '') IS NOT NULL;
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = current_schema()
+       AND table_name = 'businesses'
+       AND column_name = 'whatsapp_contact_enabled'
+  ) THEN
+    ALTER TABLE businesses ADD COLUMN whatsapp_contact_enabled BOOLEAN NOT NULL DEFAULT false;
+    UPDATE businesses SET whatsapp_contact_enabled = NULLIF(BTRIM(whatsapp), '') IS NOT NULL;
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  ALTER TABLE businesses DROP CONSTRAINT IF EXISTS businesses_business_type_check;
+  ALTER TABLE businesses ADD CONSTRAINT businesses_business_type_check
+    CHECK (business_type IN ('appointment', 'onsite_service', 'no_appointments'));
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
      WHERE conname = 'businesses_onsite_profession_required'
@@ -845,6 +887,17 @@ LANGUAGE sql STABLE AS $$
   );
 $$;
 
+CREATE OR REPLACE FUNCTION app_rls_reservations_enabled(target_business_id text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM businesses b
+     WHERE b.id = target_business_id
+       AND b.active
+       AND b.reservations_enabled
+       AND app_rls_business_published(b.id)
+  );
+$$;
+
 CREATE POLICY businesses_rls ON businesses USING (
   (app_rls_role() IN ('anon', 'customer') AND active AND app_rls_business_published(id))
   OR app_rls_business_access(id)
@@ -864,25 +917,25 @@ CREATE POLICY services_rls ON services USING (
   OR app_rls_business_access(business_id)
 );
 CREATE POLICY reservations_rls ON reservations USING (
-  (app_rls_role() = 'anon' AND app_rls_business_published(business_id))
+  (app_rls_role() = 'anon' AND app_rls_reservations_enabled(business_id))
   OR app_rls_business_access(business_id)
 );
 CREATE POLICY reservations_customer_read_available ON reservations
   FOR SELECT USING (
     app_rls_role() = 'customer'
     AND disponibilidad = 'Disponible'
-    AND app_rls_business_published(business_id)
+    AND app_rls_reservations_enabled(business_id)
   );
 CREATE POLICY reservations_customer_claim_slot ON reservations
   FOR UPDATE USING (
     app_rls_role() = 'customer'
     AND disponibilidad = 'Disponible'
-    AND app_rls_business_published(business_id)
+    AND app_rls_reservations_enabled(business_id)
   )
   WITH CHECK (
     app_rls_role() = 'customer'
     AND disponibilidad = 'Reservado'
-    AND app_rls_business_published(business_id)
+    AND app_rls_reservations_enabled(business_id)
   );
 CREATE POLICY customers_rls ON customers USING (
   app_rls_role() IN ('admin', 'auth')

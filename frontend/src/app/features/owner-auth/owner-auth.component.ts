@@ -82,7 +82,7 @@ function passwordMatchValidator(group: { get(controlName: string): { value: unkn
                   class="form-input"
                   formControlName="password"
                   autocomplete="current-password"
-                  placeholder="Mínimo 12 caracteres"
+                  placeholder="Contraseña de tu cuenta"
                 />
                 <button
                   type="button"
@@ -142,7 +142,7 @@ function passwordMatchValidator(group: { get(controlName: string): { value: unkn
                   class="form-input"
                   formControlName="password"
                   autocomplete="new-password"
-                  placeholder="Mínimo 12 caracteres"
+                  placeholder="Mínimo 9 caracteres"
                 />
                 <button
                   type="button"
@@ -312,14 +312,14 @@ export class OwnerAuthComponent implements AfterViewInit, OnInit {
 
   readonly loginForm = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(12)]],
+    password: ['', [Validators.required]],
   });
 
   readonly registerForm = this.fb.group(
     {
       name: ['', [Validators.required, Validators.minLength(2)]],
       email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(12)]],
+      password: ['', [Validators.required, Validators.minLength(9)]],
       confirmPassword: ['', [Validators.required]],
       termsAccepted: [false, [Validators.requiredTrue]],
       privacyAccepted: [false, [Validators.requiredTrue]],

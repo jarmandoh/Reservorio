@@ -203,8 +203,8 @@ export class ResetPasswordComponent implements OnInit {
         '',
         [
           Validators.required,
-          Validators.minLength(12),
-          Validators.pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,}$/),
+          Validators.minLength(9),
+          Validators.pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{9,}$/),
         ],
       ],
       confirmPassword: ['', [Validators.required]],
@@ -225,7 +225,7 @@ export class ResetPasswordComponent implements OnInit {
   readonly requirements = computed(() => {
     const password = this.passwordValue() ?? '';
     return [
-      { id: 'length', label: 'Mínimo 12 caracteres', met: password.length >= 12 },
+      { id: 'length', label: 'Mínimo 9 caracteres', met: password.length >= 9 },
       { id: 'uppercase', label: 'Incluir una letra mayúscula', met: /[A-Z]/.test(password) },
       { id: 'lowercase', label: 'Incluir una letra minúscula', met: /[a-z]/.test(password) },
       { id: 'number', label: 'Incluir al menos un número', met: /\d/.test(password) },

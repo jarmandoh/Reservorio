@@ -8,6 +8,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 
 jest.mock('../src/db', () => ({ query: jest.fn() }));
+jest.mock('../src/services/account-status.service', () => ({ isAccountActive: jest.fn().mockResolvedValue(true) }));
 
 const db = require('../src/db');
 const bookingsRoutes = require('../src/routes/bookings.routes');
@@ -32,14 +33,11 @@ describe('Bookings routes', () => {
 
   test('POST /api/bookings returns 409 when the slot is already taken', async () => {
     db.query
-      .mockResolvedValueOnce({ rows: [{ id: 'provider1' }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'provider1', reservations_enabled: true }] })
       .mockResolvedValueOnce({ rows: [{ id: 'customer1' }] })
       .mockRejectedValueOnce({ code: '23505', message: 'duplicate key value violates unique constraint' });
 
-    const response = await request(app)
-      .post('/api/bookings')
-      .set('Authorization', customerAuth)
-      .send(bookingPayload);
+    const response = await request(app).post('/api/bookings').set('Authorization', customerAuth).send(bookingPayload);
 
     expect(response.status).toBe(409);
     expect(response.body.ok).toBe(false);
@@ -48,7 +46,7 @@ describe('Bookings routes', () => {
 
   test('POST /api/bookings creates the booking and notifies the provider', async () => {
     db.query
-      .mockResolvedValueOnce({ rows: [{ id: 'provider1' }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'provider1', reservations_enabled: true }] })
       .mockResolvedValueOnce({ rows: [{ id: 'customer1' }] })
       .mockResolvedValueOnce({
         rows: [

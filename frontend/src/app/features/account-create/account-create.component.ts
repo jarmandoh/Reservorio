@@ -152,7 +152,7 @@ type AccountType = 'usuario' | 'negocio';
               class="form-input"
               formControlName="password"
               autocomplete="new-password"
-              placeholder="Mínimo 12 caracteres"
+              placeholder="Mínimo 9 caracteres"
             />
             <button
               type="button"
@@ -182,7 +182,7 @@ type AccountType = 'usuario' | 'negocio';
               [type]="showPassword() ? 'text' : 'password'"
               class="form-input"
               formControlName="password"
-              placeholder="Mínimo 12 caracteres"
+              placeholder="Mínimo 9 caracteres"
               autocomplete="new-password"
               [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid ? 'true' : null"
               [attr.aria-describedby]="
@@ -202,7 +202,7 @@ type AccountType = 'usuario' | 'negocio';
             </button>
           </div>
           @if (form.controls.password.touched && form.controls.password.invalid) {
-            <p id="password-error" class="text-xs text-error mt-1">Mínimo 12 caracteres</p>
+            <p id="password-error" class="text-xs text-error mt-1">Mínimo 9 caracteres</p>
           }
         </div>
         <div>
@@ -321,7 +321,7 @@ export class AccountCreateComponent {
       phone.enable();
       phone.setValidators([Validators.required, Validators.minLength(7)]);
       password.enable();
-      password.setValidators([Validators.minLength(6)]);
+      password.setValidators([Validators.minLength(9)]);
       confirmPassword.disable();
       confirmPassword.clearValidators();
       confirmPassword.setValue('');
@@ -330,9 +330,9 @@ export class AccountCreateComponent {
       phone.clearValidators();
       phone.setValue('');
       password.enable();
-      password.setValidators([Validators.required, Validators.minLength(12)]);
+      password.setValidators([Validators.required, Validators.minLength(9)]);
       confirmPassword.enable();
-      confirmPassword.setValidators([Validators.required, Validators.minLength(12)]);
+      confirmPassword.setValidators([Validators.required, Validators.minLength(9)]);
     }
     phone.updateValueAndValidity();
     password.updateValueAndValidity();

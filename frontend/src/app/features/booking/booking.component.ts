@@ -295,7 +295,11 @@ import { BookingReviewsComponent } from './booking-reviews.component';
                   }
 
                   @if (state.step() === 4) {
-                    <app-booking-step4-confirmation (startCheckout)="startCheckout()" (newBooking)="resetFlow()" />
+                    <app-booking-step4-confirmation
+                      [paymentRequired]="state.business()?.reservationPaymentRequired ?? false"
+                      (startCheckout)="startCheckout()"
+                      (newBooking)="resetFlow()"
+                    />
                     <app-booking-reviews [form]="reviewForm" (submitReview)="submitReview()" />
                   }
 
@@ -801,9 +805,14 @@ export class BookingComponent implements OnInit, OnDestroy {
           this.state.confirmed.set(payload);
           this.state.reservationId.set(checkout.data?.bookingId ?? '');
           this.state.customerId.set(checkout.data?.customerId ?? '');
-          this.state.paymentDetailsOpen.set(false);
+          const paymentRequired = this.state.business()?.reservationPaymentRequired === true;
+          this.state.paymentDetailsOpen.set(paymentRequired);
           this.rememberBooking(payload);
-          this.toast.success('¡Reserva enviada con éxito! Ya está lista para pagar o confirmar.');
+          this.toast.success(
+            paymentRequired
+              ? 'Reserva creada. Completa el pago para continuar.'
+              : '¡Reserva enviada con éxito! El negocio te confirmará.'
+          );
           this.goToStep(4);
           this.state.submitting.set(false);
         },
@@ -830,6 +839,7 @@ export class BookingComponent implements OnInit, OnDestroy {
   // ── Payment ───────────────────────────────────────────────────────────
 
   startCheckout(): void {
+    if (this.state.business()?.reservationPaymentRequired !== true) return;
     const booking = this.state.confirmed();
     if (!booking) return;
     const bookingId = this.state.reservationId();

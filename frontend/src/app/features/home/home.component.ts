@@ -154,9 +154,9 @@ const DEFAULT_CATEGORIES = ['Salud & Bienestar', 'Belleza', 'Fitness', 'Educaci√
               </div>
 
               <div class="hero-categories" aria-label="Explora por categor√≠a">
-                @for (category of categories().slice(1, 4); track category) {
-                  <a class="hero-category-chip" href="#explorar" (click)="selectCategory(category)">
-                    {{ category }}
+                @for (category of featuredCategories(); track category.id) {
+                  <a class="hero-category-chip" href="#explorar" (click)="selectCategory(category.name)">
+                    {{ category.name }}
                     <span class="material-icons-round" aria-hidden="true">north_east</span>
                   </a>
                 }
@@ -844,6 +844,9 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
   businesses: Business[] = [];
   readonly categories = signal(['Todos', ...DEFAULT_CATEGORIES]);
+  readonly featuredCategories = signal<{ id: number; name: string }[]>(
+    DEFAULT_CATEGORIES.slice(0, 3).map((name, index) => ({ id: -(index + 1), name }))
+  );
   private categoryTaxonomy: Categoria[] = [];
   searchQuery = '';
   filters: HomeFilters = { category: 'Todos', location: '' };
@@ -1067,9 +1070,22 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
       .pipe(catchError(() => of([])))
       .subscribe(list => {
         this.categoryTaxonomy = list;
-        const names = list.map(category => category.name.trim()).filter(Boolean);
+        const categoryOptions = [
+          ...new Map(
+            list
+              .map(category => ({ id: category.id, name: category.name.trim() }))
+              .filter(category => category.name)
+              .map(category => [category.name, category] as const)
+          ).values(),
+        ];
+        const names = categoryOptions.map(category => category.name);
         const categories = ['Todos', ...new Set(names.length ? names : DEFAULT_CATEGORIES)];
         this.categories.set(categories);
+        this.featuredCategories.set(
+          categoryOptions.length
+            ? categoryOptions.slice(0, 3)
+            : DEFAULT_CATEGORIES.slice(0, 3).map((name, index) => ({ id: -(index + 1), name }))
+        );
         if (this.filters.category !== 'Todos' && !categories.includes(this.filters.category)) {
           this.filters = { ...this.filters, category: 'Todos', categoryId: undefined, professionCategoryId: undefined };
         }

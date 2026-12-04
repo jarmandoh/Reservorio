@@ -23,7 +23,9 @@ export interface BusinessAdminProfileValues {
   location: string | null;
   schedule: string | null;
   phone: string | null;
+  phoneContactEnabled: boolean | null;
   whatsapp: string | null;
+  whatsappContactEnabled: boolean | null;
   storeCoverImage: string | null;
   cancellationPolicy?: string | null;
 }
@@ -142,12 +144,23 @@ export class BusinessAdminService {
         location: String(values.location ?? '').trim(),
         schedule: String(values.schedule ?? '').trim(),
         phone: String(values.phone ?? '').trim(),
+        phoneContactEnabled: values.phoneContactEnabled === true && !!String(values.phone ?? '').trim(),
         whatsapp: String(values.whatsapp ?? '').trim(),
+        whatsappContactEnabled: values.whatsappContactEnabled === true && !!String(values.whatsapp ?? '').trim(),
         storeCoverImage: String(values.storeCoverImage ?? '').trim(),
         cancellationPolicy: String(values.cancellationPolicy ?? '').trim(),
       },
       token
     );
+  }
+
+  updateReservationSettings(
+    negocioId: string,
+    reservationsEnabled: boolean,
+    paymentRequired: boolean,
+    token: string
+  ): Observable<ApiResponse<Business>> {
+    return this.api.updateBusinessReservationSettings(negocioId, reservationsEnabled, paymentRequired, token);
   }
 
   updatePin(negocioId: string, pin: string, token: string): Observable<ApiResponse> {

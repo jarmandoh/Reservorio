@@ -7,6 +7,7 @@ const { requireAuth, canAccessBusinessId } = require('../middleware/auth');
 const { handleValidation } = require('../middleware/validation');
 const db = require('../db');
 const { syncInBackground } = require('../services/syncService');
+const businessesService = require('../services/businesses.service');
 
 const serviceCreateValidators = [
   body('businessId').trim().notEmpty().withMessage('businessId requerido'),
@@ -43,6 +44,9 @@ router.use((_req, res, next) => {
 router.get('/', serviceQueryValidators, async (req, res) => {
   const negocioId = req.query.businessId;
   try {
+    if (!(await businessesService.isPubliclyPublished(negocioId))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     const { rows } = await db.query('SELECT nombre FROM services WHERE business_id = $1 ORDER BY nombre', [negocioId]);
     res.json({ ok: true, data: rows.map(r => r.nombre) });
   } catch (err) {

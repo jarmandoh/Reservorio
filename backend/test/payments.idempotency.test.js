@@ -29,6 +29,7 @@ describe('payments idempotency', () => {
       customer_id: 'customer-1',
       service_id: 'Corte',
       precio: 25000,
+      reservation_payment_required: true,
     });
     state.webhookEvents.clear();
     state.notifications.length = 0;
@@ -61,6 +62,7 @@ describe('payments idempotency', () => {
       role: 'customer',
       customerId: 'customer-1',
     });
+
     expect(first.ok).toBe(true);
     const replay = await payments.createCheckoutSession(payload, 'checkout-attempt-1', {
       role: 'customer',
@@ -70,6 +72,27 @@ describe('payments idempotency', () => {
     expect(first.data.paymentId).toBe(replay.data.paymentId);
     expect(replay.replayed).toBe(true);
     expect(state.payments.size).toBe(1);
+  });
+
+  test('un cliente no puede iniciar un pago si el negocio no lo requiere', async () => {
+    state.bookingPaymentDetails.get('booking-1').reservation_payment_required = false;
+
+    const result = await payments.createCheckoutSession(
+      {
+        ...paymentPayload,
+        successUrl: 'http://localhost:4200/payment/success?bookingId=booking-1',
+        cancelUrl: 'http://localhost:4200/payment/cancel?bookingId=booking-1',
+      },
+      'checkout-free-reservation',
+      { role: 'customer', customerId: 'customer-1' }
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      status: 409,
+      message: 'Este negocio no requiere pago para reservar.',
+    });
+    expect(state.payments.size).toBe(0);
   });
 
   test('procesa un webhook de pago una sola vez', async () => {

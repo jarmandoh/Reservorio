@@ -9,6 +9,8 @@ Mapa de controles implementados y pendientes para MiVeci (Reservorio).
 - JWT firmado (HS256) con expiración; refresh token rotation.
 - Supabase Auth para clientes/propietarios; PIN + allowlist (`FIREBASE_ADMIN_EMAILS`/admin claim) para admin.
 - Middlewares `requireAuth`, `requireAdmin`, `requireOwnerAuth`, `requireCustomer`, `requireAdminOrOwner`, `requireBusinessAuth` con RLS por negocio.
+- Administración de cuentas solo para administradores: `GET /api/admin/users`, `PUT /api/admin/users/:role/:id` (nombre, correo y teléfono) y `PATCH /api/admin/users/:role/:id/status` (bloquear/reactivar).
+- El bloqueo se verifica al autenticar, resolver identidades Supabase y renovar sesiones; las solicitudes OTP/enlace no emiten acceso para cuentas bloqueadas. Los cambios de correo se sincronizan con Supabase Auth desde el backend usando `SUPABASE_SERVICE_ROLE_KEY`; nunca debe configurarse en el frontend.
 - Rate limiting global (60 req/15 min) + limiters específicos por ruta (auth, PIN, analytics).
 - Validación de entrada con `express-validator` + sanitización (`sanitize.js`).
 - CORS estricto (orígenes permitidos configurables, validación en producción).

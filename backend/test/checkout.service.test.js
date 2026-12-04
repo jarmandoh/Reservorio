@@ -23,6 +23,7 @@ describe('checkout.service idempotency', () => {
   beforeEach(() => {
     state.idempotency.clear();
     state.reservations.length = 0;
+    state.reservationsEnabled = true;
     state.bookings.length = 0;
     state.notifications.length = 0;
     state.reservations.push({ id: 1, business_id: 'neg1', franja: '10:00', disponibilidad: 'Disponible' });
@@ -63,6 +64,20 @@ describe('checkout.service idempotency', () => {
     const result = await checkoutForBusiness('neg1', payload, 'reservation-attempt-unavailable');
 
     expect(result).toMatchObject({ ok: false, status: 409, message: 'Franja no disponible' });
+    expect(state.reservations).toHaveLength(1);
+    expect(state.bookings).toHaveLength(0);
+  });
+
+  test('rechaza reservas cuando el negocio tiene el módulo desactivado', async () => {
+    state.reservationsEnabled = false;
+
+    const result = await checkoutForBusiness('neg1', payload, 'reservation-module-disabled');
+
+    expect(result).toMatchObject({
+      ok: false,
+      status: 409,
+      message: 'Las reservas están desactivadas para este negocio.',
+    });
     expect(state.reservations).toHaveLength(1);
     expect(state.bookings).toHaveLength(0);
   });

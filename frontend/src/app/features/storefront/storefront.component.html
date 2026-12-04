@@ -30,15 +30,17 @@
         <a href="#quienes-somos">Quiénes somos</a>
         <a href="#contacto">Contacto</a>
       </nav>
-      <button
-        class="header-cart"
-        type="button"
-        (click)="cartOpen.set(true)"
-        [attr.aria-label]="'Abrir carrito, ' + cartCount() + ' productos'"
-      >
-        <span aria-hidden="true">Bolsa</span>
-        <span class="cart-count">{{ cartCount() }}</span>
-      </button>
+      @if (store.whatsappContactEnabled && store.whatsapp) {
+        <button
+          class="header-cart"
+          type="button"
+          (click)="cartOpen.set(true)"
+          [attr.aria-label]="'Abrir carrito, ' + cartCount() + ' productos'"
+        >
+          <span aria-hidden="true">Bolsa</span>
+          <span class="cart-count">{{ cartCount() }}</span>
+        </button>
+      }
     </header>
 
     <section
@@ -144,14 +146,16 @@
                 </div>
                 <div class="product-purchase">
                   <strong>{{ formatCurrency(product.price, currency) }}</strong>
-                  <button
-                    type="button"
-                    (click)="addToCart(product)"
-                    [attr.aria-label]="'Agregar ' + product.name + ' al carrito'"
-                  >
-                    <span aria-hidden="true">+</span>
-                    Agregar
-                  </button>
+                  @if (store.whatsappContactEnabled && store.whatsapp) {
+                    <button
+                      type="button"
+                      (click)="addToCart(product)"
+                      [attr.aria-label]="'Agregar ' + product.name + ' al carrito'"
+                    >
+                      <span aria-hidden="true">+</span>
+                      Agregar
+                    </button>
+                  }
                 </div>
               </div>
             </article>
@@ -187,28 +191,30 @@
         @if (store.schedule) {
           <p>{{ store.schedule }}</p>
         }
-        @if (store.phone) {
+        @if (store.phoneContactEnabled && store.phone) {
           <a [href]="'tel:' + store.phone">{{ store.phone }}</a>
         }
-        @if (store.whatsapp && whatsappContactUrl(store.whatsapp); as contactUrl) {
+        @if (store.whatsappContactEnabled && store.whatsapp && whatsappContactUrl(store.whatsapp); as contactUrl) {
           <a [href]="contactUrl" target="_blank" rel="noopener noreferrer">Escríbenos por WhatsApp ↗</a>
         }
       </address>
       <p class="footer-brand">{{ store.name }} <span>·</span> Hecho cerca.</p>
     </footer>
 
-    <button
-      class="floating-cart"
-      type="button"
-      (click)="cartOpen.set(true)"
-      [attr.aria-label]="'Abrir carrito, ' + cartCount() + ' productos'"
-    >
-      <span aria-hidden="true">Bolsa</span>
-      <span>{{ cartCount() }}</span>
-      <strong>{{ formatCurrency(cartTotal(), currency) }}</strong>
-    </button>
+    @if (store.whatsappContactEnabled && store.whatsapp) {
+      <button
+        class="floating-cart"
+        type="button"
+        (click)="cartOpen.set(true)"
+        [attr.aria-label]="'Abrir carrito, ' + cartCount() + ' productos'"
+      >
+        <span aria-hidden="true">Bolsa</span>
+        <span>{{ cartCount() }}</span>
+        <strong>{{ formatCurrency(cartTotal(), currency) }}</strong>
+      </button>
+    }
 
-    @if (cartOpen()) {
+    @if (cartOpen() && store.whatsappContactEnabled && store.whatsapp) {
       <div class="cart-backdrop" (click)="closeCart()">
         <aside
           class="cart-panel"

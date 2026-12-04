@@ -3,8 +3,11 @@
 process.env.JWT_SECRET = 'test-secret';
 process.env.ADMIN_PIN = '1234';
 
+jest.mock('../src/db', () => ({ query: jest.fn() }));
+
 const request = require('supertest');
 const express = require('express');
+const db = require('../src/db');
 const authRoutes = require('../src/routes/auth.routes');
 const { sign } = require('../src/middleware/jwt');
 
@@ -18,6 +21,11 @@ const freshToken = role => {
   if (role === 'customer') payload.customerId = 'customer-1';
   return sign(payload, role === 'admin' ? '2h' : '8h');
 };
+
+beforeEach(() => {
+  process.env.DATABASE_URL = 'postgres://test';
+  db.query.mockReset().mockResolvedValue({ rows: [{ is_active: true }] });
+});
 
 describe('Auth API — POST /api/auth/refresh (renovación de sesión)', () => {
   test('rechaza llamadas sin token', async () => {
@@ -80,6 +88,16 @@ describe('Auth API — POST /api/auth/refresh (renovación de sesión)', () => {
     const decoded = JSON.parse(Buffer.from(response.body.data.token.split('.')[1], 'base64').toString());
     expect(decoded.role).toBe('customer');
     expect(decoded.customerId).toBe('customer-1');
+  });
+
+  test('rechaza renovar una sesión de un usuario bloqueado', async () => {
+    db.query.mockResolvedValueOnce({ rows: [{ is_active: false }] });
+    const response = await request(app)
+      .post('/api/auth/refresh')
+      .send({ token: freshToken('customer') });
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toContain('bloqueada');
   });
 });
 

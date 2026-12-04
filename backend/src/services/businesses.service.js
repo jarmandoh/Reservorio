@@ -98,6 +98,10 @@ function safenegocio(b) {
     storeCoverImage: b.store_cover_image ?? '',
     phone: b.phone,
     whatsapp: b.whatsapp ?? '',
+    reservationsEnabled: !!b.reservations_enabled,
+    reservationPaymentRequired: !!b.reservation_payment_required,
+    phoneContactEnabled: !!b.phone_contact_enabled,
+    whatsappContactEnabled: !!b.whatsapp_contact_enabled,
     active: b.active,
     verified: !!b.verified,
     cancellationPolicy: b.cancellation_policy ?? '',
@@ -162,6 +166,22 @@ async function isPubliclyPublished(businessId) {
     [businessId]
   );
   return rows.length > 0;
+}
+
+async function isReservationsEnabled(businessId) {
+  const { rows } = await db.query(
+    `SELECT b.reservations_enabled
+       FROM businesses b
+      WHERE b.id = $1 AND b.active
+        AND EXISTS (
+          SELECT 1 FROM business_subscriptions s
+           WHERE s.business_id = b.id
+             AND s.status = 'active'
+             AND s.current_period_end > now()
+        )`,
+    [businessId]
+  );
+  return rows[0]?.reservations_enabled === true;
 }
 
 async function listAllBusinesses() {
@@ -409,6 +429,16 @@ async function updateBusiness(businessId, payload) {
     vals.push(clean(payload.cancellationPolicy));
   }
 
+  for (const [field, column] of [
+    ['phoneContactEnabled', 'phone_contact_enabled'],
+    ['whatsappContactEnabled', 'whatsapp_contact_enabled'],
+  ]) {
+    if (payload?.[field] !== undefined) {
+      sets.push(`${column} = $${idx++}`);
+      vals.push(payload[field] === true);
+    }
+  }
+
   if (payload?.rating !== undefined) {
     sets.push(`rating = $${idx++}`);
     vals.push(Number(payload.rating));
@@ -441,6 +471,65 @@ async function updateBusiness(businessId, payload) {
 
   await invalidateBusinessCache(businessId);
   return { ok: true, status: 200, data: safenegocio(result.rows[0]) };
+}
+
+async function updateReservationSettings(businessId, payload = {}) {
+  if (typeof payload.reservationsEnabled !== 'boolean' || typeof payload.paymentRequired !== 'boolean') {
+    return { ok: false, status: 400, message: 'reservationsEnabled y paymentRequired deben ser booleanos' };
+  }
+
+  const reservationsEnabled = payload.reservationsEnabled;
+  const paymentRequired = payload.paymentRequired;
+  if (reservationsEnabled) {
+    const { rows } = await db.query(
+      `SELECT b.schedule,
+              COUNT(DISTINCT service.id)::int AS active_service_count,
+              COUNT(DISTINCT reservation.id)::int AS available_slot_count,
+              COUNT(DISTINCT service.id) FILTER (WHERE service.precio > 0)::int AS priced_service_count
+         FROM businesses b
+         LEFT JOIN services service
+           ON service.business_id = b.id AND service.active
+         LEFT JOIN reservations reservation
+           ON reservation.business_id = b.id AND reservation.disponibilidad = 'Disponible'
+        WHERE b.id = $1
+        GROUP BY b.id`,
+      [businessId]
+    );
+    const setup = rows[0];
+    if (!setup) return { ok: false, status: 404, message: 'Negocio no encontrado' };
+    if (!String(setup.schedule ?? '').trim()) {
+      return { ok: false, status: 409, message: 'Configura el horario del negocio antes de activar las reservas.' };
+    }
+    if (Number(setup.active_service_count) < 1) {
+      return { ok: false, status: 409, message: 'Agrega al menos un servicio antes de activar las reservas.' };
+    }
+    if (Number(setup.available_slot_count) < 1) {
+      return {
+        ok: false,
+        status: 409,
+        message: 'Configura y sincroniza al menos un horario disponible antes de activar las reservas.',
+      };
+    }
+    if (paymentRequired && Number(setup.priced_service_count) !== Number(setup.active_service_count)) {
+      return {
+        ok: false,
+        status: 409,
+        message: 'Todos los servicios activos deben tener un precio mayor que cero para exigir el pago.',
+      };
+    }
+  }
+
+  const { rows } = await db.query(
+    `UPDATE businesses
+        SET reservations_enabled = $1,
+            reservation_payment_required = $2
+      WHERE id = $3
+      RETURNING *`,
+    [reservationsEnabled, paymentRequired, businessId]
+  );
+  if (!rows.length) return { ok: false, status: 404, message: 'Negocio no encontrado' };
+  await invalidateBusinessCache(businessId);
+  return { ok: true, status: 200, data: safenegocio(rows[0]) };
 }
 
 async function toggleBusiness(businessId) {
@@ -595,6 +684,8 @@ module.exports = {
   safenegocio,
   invalidateBusinessCache,
   isPubliclyPublished,
+  isReservationsEnabled,
+  updateReservationSettings,
   listBusinesses,
   listAllBusinesses,
   listOwnerBusinesses,

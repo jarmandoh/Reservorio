@@ -4,6 +4,16 @@
 
 Publicar negocios únicamente mientras tengan una suscripción vigente, salvo durante los periodos gratuitos configurados por un administrador. El uso del catálogo y la reserva/consulta para clientes seguirá siendo gratuito. Los propietarios podrán crear y administrar productos de sus negocios desde el frontend.
 
+## Seguimiento: directorio, reservas y contactos
+
+- [x] Revisar el flujo existente de reservas, el perfil del negocio y las validaciones de contraseña.
+- [x] Desactivar reservas por defecto y crear el flujo de configuración/activación para propietarios.
+- [x] Permitir decidir en el módulo de reservas si se cobra al reservar; mantenerlo desactivado por defecto.
+- [x] Configurar y respetar los canales de contacto que cada negocio habilite.
+- [x] Mantener el producto como directorio de productos y servicios profesionales y artesanales, sin forzar reservas.
+- [x] Reducir a 9 caracteres el mínimo de contraseña en formularios y validaciones del backend.
+- [x] Ejecutar pruebas de API/UI, build y revisar el diff; actualizar este seguimiento con resultados.
+
 ## Estado actual revisado
 
 - Frontend Angular standalone con áreas separadas para administración, propietarios y clientes.
@@ -53,9 +63,10 @@ Publicar negocios únicamente mientras tengan una suscripción vigente, salvo du
 
 ## Orden de implementación
 
-1. Añadir persistencia y límites de acceso para los compromisos de suscripción y su renovación mensual.
-2. Extender esquema y servicios backend con reglas de suscripción/publicación.
-3. Añadir rutas, validaciones, permisos, revisión manual de pagos y notificaciones.
-4. Añadir vistas y servicios Angular de administración y propietario.
-5. Verificar la creación y gestión de productos existente en el panel del propietario.
-6. Probar los casos de acceso, pagos y expiración; actualizar documentación de operación.
+- [x] Añadir persistencia y límites de acceso para los compromisos de suscripción y su renovación mensual.
+- [x] Extender esquema y servicios backend con reglas de suscripción/publicación.
+- [x] Añadir rutas, validaciones, permisos, revisión manual de pagos y notificaciones.
+- [x] Añadir vistas y servicios Angular de administración y propietario.
+- [x] Verificar la creación y gestión de productos existente en el panel del propietario.
+- [x] Probar el backend (213 pruebas aprobadas, 3 omitidas) y frontend (87 pruebas aprobadas); el build Angular pasa con advertencias de presupuesto de bundles.
+- [x] Validar `backend/db/init.sql` contra PostgreSQL antes de desplegar (`pnpm db:migrate` aplicado; `/health` conectado y `GET /api/businesses?page=1&pageSize=12` responde correctamente en local).

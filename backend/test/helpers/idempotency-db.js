@@ -9,6 +9,7 @@ function createIdempotencyDb() {
     reservations: [],
     bookings: [],
     notifications: [],
+    reservationsEnabled: true,
   };
 
   async function query(sql, values = []) {
@@ -69,15 +70,19 @@ function createIdempotencyDb() {
       return { rows: [{ event_id: event }], rowCount: 1 };
     }
 
-    if (text.startsWith('SELECT b.id, b.provider_id, b.customer_id, b.service_id, s.precio')) {
+    if (text.startsWith('SELECT b.id, b.provider_id, b.customer_id, b.service_id,')) {
       const booking = state.bookingPaymentDetails.get(values[0]) || {
         id: values[0],
         provider_id: 'neg1',
         customer_id: 'c1',
         service_id: 'Corte',
         precio: 30,
+        reservation_payment_required: true,
       };
-      return { rows: [{ ...booking }], rowCount: 1 };
+      return {
+        rows: [{ ...booking, reservation_payment_required: booking.reservation_payment_required ?? true }],
+        rowCount: 1,
+      };
     }
 
     if (text.startsWith('INSERT INTO payments')) {
@@ -163,6 +168,9 @@ function createIdempotencyDb() {
         notas: values[5],
       });
       return { rows: [{ id: row.id }], rowCount: 1 };
+    }
+    if (text.startsWith('SELECT b.id, b.reservations_enabled')) {
+      return { rows: [{ id: values[0], reservations_enabled: state.reservationsEnabled }], rowCount: 1 };
     }
     if (text.startsWith('SELECT id FROM businesses')) return { rows: [{ id: values[0] }], rowCount: 1 };
     if (text.startsWith('INSERT INTO customers')) return { rows: [{ id: values[0] }], rowCount: 1 };

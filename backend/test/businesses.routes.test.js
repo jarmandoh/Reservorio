@@ -6,6 +6,7 @@ const request = require('supertest');
 const express = require('express');
 
 jest.mock('../src/db', () => ({ query: jest.fn() }));
+jest.mock('../src/services/account-status.service', () => ({ isAccountActive: jest.fn().mockResolvedValue(true) }));
 jest.mock('../src/services/syncService', () => ({ syncInBackground: jest.fn() }));
 
 const db = require('../src/db');
@@ -122,6 +123,10 @@ describe('Businesses routes', () => {
     active: true,
     verified: false,
     cancellation_policy: '',
+    reservations_enabled: false,
+    reservation_payment_required: false,
+    phone_contact_enabled: false,
+    whatsapp_contact_enabled: false,
   };
 
   test('PUT /api/businesses/:id strips rating/reviews for non-admin', async () => {
@@ -168,7 +173,7 @@ describe('Businesses routes', () => {
   });
 
   test('GET /api/businesses/:id/availability is public and hides personal data', async () => {
-    db.query.mockResolvedValue({
+    db.query.mockResolvedValueOnce({ rows: [{ reservations_enabled: true }] }).mockResolvedValueOnce({
       rows: [
         {
           id: 1,
@@ -209,6 +214,59 @@ describe('Businesses routes', () => {
 
     expect(response.status).toBe(404);
     expect(response.body.message).toBe('Tienda no disponible.');
+    expect(db.query).toHaveBeenCalledTimes(1);
+  });
+
+  test('PATCH /api/businesses/:id/reservation-settings requires setup before activation', async () => {
+    const token = sign({ role: 'business-admin', businessId: 'negocio1' });
+    db.query.mockResolvedValueOnce({
+      rows: [{ schedule: 'Lun a vie', active_service_count: 1, available_slot_count: 0, priced_service_count: 1 }],
+    });
+
+    const response = await request(app)
+      .patch('/api/businesses/negocio1/reservation-settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reservationsEnabled: true, paymentRequired: false });
+
+    expect(response.status).toBe(409);
+    expect(response.body.message).toContain('horario disponible');
+    expect(db.query).toHaveBeenCalledTimes(1);
+  });
+
+  test('PATCH /api/businesses/:id/reservation-settings enables configured reservations', async () => {
+    const token = sign({ role: 'business-admin', businessId: 'negocio1' });
+    db.query
+      .mockResolvedValueOnce({
+        rows: [{ schedule: 'Lun a vie', active_service_count: 1, available_slot_count: 2, priced_service_count: 1 }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ ...baseRow, reservations_enabled: true, reservation_payment_required: true }],
+      });
+
+    const response = await request(app)
+      .patch('/api/businesses/negocio1/reservation-settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reservationsEnabled: true, paymentRequired: true });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.reservationsEnabled).toBe(true);
+    expect(response.body.data.reservationPaymentRequired).toBe(true);
+    expect(db.query.mock.calls[1][1]).toEqual([true, true, 'negocio1']);
+  });
+
+  test('PATCH /api/businesses/:id/reservation-settings requires priced services for payment', async () => {
+    const token = sign({ role: 'business-admin', businessId: 'negocio1' });
+    db.query.mockResolvedValueOnce({
+      rows: [{ schedule: 'Lun a vie', active_service_count: 2, available_slot_count: 2, priced_service_count: 1 }],
+    });
+
+    const response = await request(app)
+      .patch('/api/businesses/negocio1/reservation-settings')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ reservationsEnabled: true, paymentRequired: true });
+
+    expect(response.status).toBe(409);
+    expect(response.body.message).toContain('precio');
     expect(db.query).toHaveBeenCalledTimes(1);
   });
 

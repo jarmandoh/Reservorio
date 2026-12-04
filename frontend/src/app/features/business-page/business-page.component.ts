@@ -209,21 +209,22 @@ import { ReservationManagerComponent } from './reservation-manager.component';
             <div class="hero-actions">
               @if (bookingEnabled() && services().length && (business()?.schedule ?? '').trim()) {
                 <button type="button" class="primary-action" (click)="openBooking()">
-                  <span class="material-icons-round">event_available</span>Reservar una cita
+                  <span class="material-icons-round">event_available</span>
+                  {{ store.reservationPaymentRequired ? 'Reservar · pago requerido' : 'Reservar una cita' }}
                 </button>
               }
               @if (store.businessType === 'onsite_service') {
-                @if (store.whatsapp && contactUrl(store.whatsapp); as url) {
+                @if (store.whatsappContactEnabled && store.whatsapp && contactUrl(store.whatsapp); as url) {
                   <a class="primary-action" [href]="url" target="_blank" rel="noopener noreferrer">
                     <span class="material-icons-round">home_repair_service</span>Solicitar servicio
                   </a>
-                } @else if (store.phone) {
+                } @else if (store.phoneContactEnabled && store.phone) {
                   <a class="primary-action" [href]="'tel:' + store.phone">
                     <span class="material-icons-round">call</span>Llamar para cotizar
                   </a>
                 }
               }
-              @if (store.whatsapp && contactUrl(store.whatsapp); as url) {
+              @if (store.whatsappContactEnabled && store.whatsapp && contactUrl(store.whatsapp); as url) {
                 <a class="secondary-action" [href]="url" target="_blank" rel="noopener noreferrer"
                   ><span class="material-icons-round">chat</span>Hablar por WhatsApp</a
                 >
@@ -258,7 +259,7 @@ import { ReservationManagerComponent } from './reservation-manager.component';
                     <app-business-service-card
                       [service]="service"
                       [contactUrl]="
-                        store.whatsapp
+                        store.whatsappContactEnabled && store.whatsapp
                           ? contactUrl(
                               store.whatsapp,
                               service.name + (service.price ? ' (precio: ' + service.price + ')' : '')
@@ -295,7 +296,7 @@ import { ReservationManagerComponent } from './reservation-manager.component';
                     <app-business-product-card
                       [product]="product"
                       [contactUrl]="
-                        store.whatsapp
+                        store.whatsappContactEnabled && store.whatsapp
                           ? contactUrl(
                               store.whatsapp,
                               product.name + (product.price ? ' (precio: ' + product.price + ')' : '')
@@ -335,10 +336,10 @@ import { ReservationManagerComponent } from './reservation-manager.component';
               @if (store.schedule) {
                 <p><span class="material-icons-round">schedule</span>{{ store.schedule }}</p>
               }
-              @if (store.phone) {
+              @if (store.phoneContactEnabled && store.phone) {
                 <a [href]="'tel:' + store.phone"><span class="material-icons-round">call</span>{{ store.phone }}</a>
               }
-              @if (store.whatsapp && contactUrl(store.whatsapp); as url) {
+              @if (store.whatsappContactEnabled && store.whatsapp && contactUrl(store.whatsapp); as url) {
                 <a [href]="url" target="_blank" rel="noopener noreferrer"
                   ><span class="material-icons-round">chat</span>Escribir por WhatsApp</a
                 >
@@ -351,10 +352,10 @@ import { ReservationManagerComponent } from './reservation-manager.component';
           @if (bookingEnabled() && services().length && (business()?.schedule ?? '').trim()) {
             <button type="button" class="mobile-cta mobile-cta-primary" (click)="openBooking()">
               <span class="material-icons-round" aria-hidden="true">event_available</span>
-              Reservar
+              {{ store.reservationPaymentRequired ? 'Reservar · pago' : 'Reservar' }}
             </button>
           }
-          @if (store.whatsapp && contactUrl(store.whatsapp); as url) {
+          @if (store.whatsappContactEnabled && store.whatsapp && contactUrl(store.whatsapp); as url) {
             <a class="mobile-cta mobile-cta-secondary" [href]="url" target="_blank" rel="noopener noreferrer">
               <span class="material-icons-round" aria-hidden="true">chat</span>
               WhatsApp
@@ -1300,7 +1301,7 @@ export class BusinessPageComponent implements OnInit {
   readonly qrOpen = signal(false);
   readonly qrImageError = signal(false);
   readonly qrUpgradeNotice = signal(false);
-  readonly bookingEnabled = computed(() => this.business()?.businessType === 'appointment');
+  readonly bookingEnabled = computed(() => this.business()?.reservationsEnabled === true);
   readonly isOwner = computed(() => !!this.auth.getOwnerToken());
   readonly qrPayload = computed(() => {
     const id = this.business()?.id;
@@ -1354,7 +1355,7 @@ export class BusinessPageComponent implements OnInit {
             name: typeof s === 'string' ? s : s.nombre,
             price: typeof s === 'string' ? null : s.precio,
             variations: typeof s === 'string' ? '' : (s.variaciones ?? ''),
-            requiresBooking: result.business.businessType === 'appointment',
+            requiresBooking: result.business.reservationsEnabled === true,
           }))
         );
         this.loading.set(false);

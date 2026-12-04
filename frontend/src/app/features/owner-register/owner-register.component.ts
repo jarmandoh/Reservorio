@@ -64,7 +64,7 @@ import { AuthCardComponent } from '../../shared/components/auth-card/auth-card.c
             class="form-input"
             formControlName="password"
             autocomplete="new-password"
-            placeholder="Mínimo 12 caracteres"
+            placeholder="Mínimo 9 caracteres"
           />
           <button
             type="button"
@@ -137,7 +137,7 @@ export class OwnerRegisterComponent {
   readonly form = this.fb.group({
     name: ['', [Validators.required, Validators.minLength(2)]],
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(12)]],
+    password: ['', [Validators.required, Validators.minLength(9)]],
     confirmPassword: ['', [Validators.required]],
     termsAccepted: [false, [Validators.requiredTrue]],
     privacyAccepted: [false, [Validators.requiredTrue]],

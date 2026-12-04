@@ -26,4 +26,15 @@ describe('Auth API', () => {
     expect(response.body.ok).toBe(false);
     expect(response.body.message).toContain('PIN incorrecto');
   });
+
+  test('POST /api/auth/owner/register rejects passwords shorter than nine characters', async () => {
+    const response = await request(app).post('/api/auth/owner/register').send({
+      name: 'Ana García',
+      email: 'ana@example.com',
+      password: 'Aa1!bcde',
+    });
+
+    expect(response.status).toBe(400);
+    expect(response.body.errors.join(' ')).toContain('al menos 9 caracteres');
+  });
 });

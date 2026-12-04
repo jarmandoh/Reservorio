@@ -22,13 +22,17 @@ const PAYMENT_OPTIONS: { id: PaymentMethod; label: string; icon: string }[] = [
       <!-- Success hero -->
       <div
         class="rounded-[1.75rem] bg-gradient-to-br from-primary to-primary-container p-6 text-center text-white"
-        role="status" aria-live="polite" aria-atomic="true"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
       >
         <div class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/20">
           <span class="material-icons-round text-3xl">check_circle</span>
         </div>
         <h2 class="mt-4 font-display text-2xl font-semibold">¡Reserva registrada!</h2>
-        <p class="mt-2 text-sm text-white/85">Tu solicitud ya está creada y queda pendiente de confirmación por parte del negocio.</p>
+        <p class="mt-2 text-sm text-white/85">
+          Tu solicitud ya está creada y queda pendiente de confirmación por parte del negocio.
+        </p>
       </div>
 
       <!-- Booking detail card -->
@@ -40,7 +44,9 @@ const PAYMENT_OPTIONS: { id: PaymentMethod; label: string; icon: string }[] = [
         <dl class="flex flex-col gap-3 text-sm">
           <div class="flex items-center justify-between gap-4">
             <dt class="text-on-surface-variant">Servicio</dt>
-            <dd><span class="service-tag">{{ state.confirmed()?.servicio }}</span></dd>
+            <dd>
+              <span class="service-tag">{{ state.confirmed()?.servicio }}</span>
+            </dd>
           </div>
           <div class="h-px bg-outline-variant/30"></div>
           <div class="flex items-center justify-between gap-4">
@@ -67,35 +73,22 @@ const PAYMENT_OPTIONS: { id: PaymentMethod; label: string; icon: string }[] = [
         </dl>
       </div>
 
-      <!-- Payment hint -->
-      <div class="rounded-2xl border border-primary/15 bg-primary-fixed px-4 py-4 text-sm text-primary">
-        Tu reserva ya quedó registrada. Puedes pagar ahora o revisar el pago más tarde desde tus reservas.
-      </div>
-
-      <!-- CTA: Pay now / My bookings -->
-      <div class="rounded-2xl border border-outline-variant bg-white p-5">
-        <h3 class="font-display text-lg font-semibold text-on-surface">¿Cómo quieres continuar?</h3>
-        <p class="mt-1 text-sm text-on-surface-variant">Pagar ahora no cambia la reserva; eliges el método y el importe en el siguiente paso.</p>
-        <div class="mt-4 flex flex-col gap-2 sm:flex-row">
-          <button
-            type="button"
-            class="btn-primary flex-1"
-            [attr.aria-expanded]="state.paymentDetailsOpen()"
-            aria-controls="payment-details"
-            (click)="state.paymentDetailsOpen.set(true)"
-          >
-            <span class="material-icons-round text-base">payment</span>
-            Pagar ahora
-          </button>
-          <a routerLink="/usuario/dashboard/historial" class="btn-secondary flex-1 text-center">
-            <span class="material-icons-round text-base">history</span>
-            Ver mis reservas
-          </a>
+      @if (paymentRequired()) {
+        <div class="rounded-2xl border border-primary/15 bg-primary-fixed px-4 py-4 text-sm text-primary">
+          Este negocio requiere el pago para completar la solicitud de reserva.
         </div>
-      </div>
+      } @else {
+        <div class="rounded-2xl border border-primary/15 bg-primary-fixed px-4 py-4 text-sm text-primary">
+          No necesitas pagar para solicitar esta reserva. El negocio te confirmará los detalles.
+        </div>
+        <a routerLink="/usuario/dashboard/historial" class="btn-secondary text-center">
+          <span class="material-icons-round text-base">history</span>
+          Ver mis reservas
+        </a>
+      }
 
       <!-- Payment details panel -->
-      @if (state.paymentDetailsOpen()) {
+      @if (paymentRequired() && state.paymentDetailsOpen()) {
         <div id="payment-details" class="rounded-2xl border border-outline-variant bg-white p-5 flex flex-col gap-4">
           <p class="section-label">Método de pago</p>
 
@@ -115,7 +108,9 @@ const PAYMENT_OPTIONS: { id: PaymentMethod; label: string; icon: string }[] = [
           </div>
 
           <!-- Deposit toggle -->
-          <label class="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-outline-variant bg-surface-low p-3">
+          <label
+            class="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-outline-variant bg-surface-low p-3"
+          >
             <div>
               <p class="text-sm font-semibold text-on-surface">Pagar solo el anticipo</p>
               <p class="text-xs text-on-surface-variant mt-0.5">30% del total — el resto al finalizar el servicio.</p>
@@ -141,16 +136,25 @@ const PAYMENT_OPTIONS: { id: PaymentMethod; label: string; icon: string }[] = [
           @if (state.checkoutInstructions(); as ci) {
             <div class="rounded-2xl bg-surface-low p-4 text-sm space-y-1">
               @if (ci.beneficiary) {
-                <p><span class="text-on-surface-variant">Beneficiario: </span><span class="font-semibold">{{ ci.beneficiary }}</span></p>
+                <p>
+                  <span class="text-on-surface-variant">Beneficiario: </span
+                  ><span class="font-semibold">{{ ci.beneficiary }}</span>
+                </p>
               }
               @if (ci.iban) {
-                <p><span class="text-on-surface-variant">IBAN: </span><span class="font-mono font-semibold">{{ ci.iban }}</span></p>
+                <p>
+                  <span class="text-on-surface-variant">IBAN: </span
+                  ><span class="font-mono font-semibold">{{ ci.iban }}</span>
+                </p>
               }
               @if (ci.bank) {
                 <p><span class="text-on-surface-variant">Banco: </span>{{ ci.bank }}</p>
               }
               @if (ci.reference) {
-                <p><span class="text-on-surface-variant">Referencia: </span><span class="font-mono font-semibold">{{ ci.reference }}</span></p>
+                <p>
+                  <span class="text-on-surface-variant">Referencia: </span
+                  ><span class="font-mono font-semibold">{{ ci.reference }}</span>
+                </p>
               }
               @if (ci.message && !ci.iban) {
                 <p>{{ ci.message }}</p>
@@ -187,6 +191,7 @@ const PAYMENT_OPTIONS: { id: PaymentMethod; label: string; icon: string }[] = [
 })
 export class BookingStep4ConfirmationComponent {
   readonly state = inject(BookingStateService);
+  readonly paymentRequired = input(false);
   readonly formatTime24 = formatTime24;
   readonly paymentOptions = PAYMENT_OPTIONS;
 
@@ -208,10 +213,14 @@ export class BookingStep4ConfirmationComponent {
     const amount = formatCurrency(this.dueAmount());
     const payLabel = this.state.depositActive() ? `Pagar anticipo (${amount})` : `Pagar ${amount}`;
     switch (this.state.paymentMethod()) {
-      case 'paypal': return `${payLabel} con PayPal`;
-      case 'transfer': return `Ver instrucciones de transferencia (${amount})`;
-      case 'cash': return `Confirmar pago en efectivo (${amount})`;
-      default: return payLabel;
+      case 'paypal':
+        return `${payLabel} con PayPal`;
+      case 'transfer':
+        return `Ver instrucciones de transferencia (${amount})`;
+      case 'cash':
+        return `Confirmar pago en efectivo (${amount})`;
+      default:
+        return payLabel;
     }
   };
 }

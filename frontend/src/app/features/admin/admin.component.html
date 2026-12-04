@@ -23,392 +23,415 @@
     </button>
   </header>
 
-  <!-- NAV TABS — fijo al hacer scroll (debajo del header h-16) -->
-  <nav
-    class="sticky top-16 z-10 flex items-center gap-1 px-4 py-2 bg-surface-lowest border-b border-outline-variant/30 overflow-x-auto shadow-sm"
-  >
-    @for (t of tabs; track t.id) {
-      <button class="nav-item whitespace-nowrap" [class.active]="tab() === t.id" (click)="selectTab(t.id)">
-        <span class="material-icons-round text-[1rem]">{{ t.icon }}</span>
-        {{ t.label }}
-      </button>
-    }
-  </nav>
-
-  <!-- ══ TAB: PANEL (estadísticas) ═══════════════════════════════════════ -->
-  @if (tab() === 'panel') {
-    <app-admin-overview [stats]="adminStats()" [loading]="adminPanelLoading()" [error]="adminPanelError()" />
-  }
-
-  <!-- ══ TAB: RESEÑAS (moderación) ═══════════════════════════════════════ -->
-  @if (tab() === 'resenas') {
-    <app-admin-reviews
-      [reviews]="allReviews()"
-      [loading]="adminPanelLoading()"
-      [deletingReviewId]="deletingReviewId()"
-      (deleteReview)="deleteReview($event)"
-    />
-  }
-
-  <!-- ══ TAB: PAGOS ════════════════════════════════════════════════════ -->
-  @if (tab() === 'pagos') {
-    <app-admin-payments
-      [payments]="payments()"
-      [revenue]="adminStats()?.revenue ?? 0"
-      [filter]="adminPaymentFilter()"
-      [paidUpdating]="paidUpdating()"
-      (filterChange)="setPaymentFilter($event)"
-      (refresh)="loadAdminPayments()"
-      (paymentStatusChange)="setPaymentStatus($event.payment, $event.status)"
-    />
-  }
-
-  @if (tab() === 'suscripciones') {
-    <app-admin-subscriptions [token]="adminToken()" />
-  }
-
-  <!-- ══ TAB: RESERVAS ═══════════════════════════════════════════ -->
-  @if (tab() === 'reservas') {
-    <div class="flex-1 p-4 sm:p-6 flex flex-col gap-5 max-w-6xl mx-auto w-full">
-      <!-- Stats -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        @for (s of stats(); track s.label) {
-          <div class="card flex flex-col gap-1.5">
-            <p class="text-[11px] uppercase tracking-widest text-outline font-semibold">{{ s.label }}</p>
-            <p class="font-display font-bold text-2xl text-on-surface">{{ s.value }}</p>
-          </div>
+  <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+    <aside
+      class="sticky top-16 z-10 border-b border-outline-variant/30 bg-surface-lowest lg:sticky lg:h-[calc(100dvh-4rem)] lg:w-60 lg:flex-shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r"
+    >
+      <nav
+        aria-label="Navegación de administración"
+        class="flex items-center gap-1 overflow-x-auto px-3 py-2 lg:sticky lg:top-16 lg:flex-col lg:items-stretch lg:gap-1 lg:px-3 lg:py-4"
+      >
+        @for (t of tabs; track t.id) {
+          <button
+            class="nav-item !w-auto flex-shrink-0 whitespace-nowrap lg:!w-full"
+            [class.active]="tab() === t.id"
+            [attr.aria-current]="tab() === t.id ? 'page' : null"
+            (click)="selectTab(t.id)"
+          >
+            <span class="material-icons-round text-[1rem]" aria-hidden="true">{{ t.icon }}</span>
+            {{ t.label }}
+          </button>
         }
-      </div>
+      </nav>
+    </aside>
 
-      <!-- Search + filter -->
-      <div class="flex flex-col sm:flex-row gap-3">
-        <div class="icon-field flex-1">
-          <span class="material-icons-round" aria-hidden="true">search</span>
-          <input
-            type="search"
-            class="form-input"
-            placeholder="Buscar cliente, servicio…"
-            [value]="searchQuery()"
-            (input)="searchQuery.set(getInputValue($event))"
-          />
-        </div>
-        <select class="form-select sm:w-48" [value]="filterStatus()" (change)="filterStatus.set(getInputValue($event))">
-          <option value="">Todos</option>
-          <option value="disponible">Disponibles</option>
-          <option value="pendiente">Pendientes</option>
-          <option value="reservado">Reservados</option>
-          <option value="confirmado">Confirmados</option>
-        </select>
-      </div>
-
-      <!-- Error -->
-      @if (error() && !loading()) {
-        <div class="bg-error-container rounded-xl p-4 flex items-center gap-3 text-error-on-container">
-          <span class="material-icons-round">warning</span>
-          <p class="text-sm">{{ error() }}</p>
-        </div>
+    <main class="min-w-0 flex-1">
+      @if (tab() === 'usuarios') {
+        <app-admin-users [token]="adminToken()" />
       }
 
-      <!-- Skeleton -->
-      @if (loading()) {
-        <div class="flex flex-col gap-2">
-          @for (i of [1, 2, 3, 4]; track i) {
-            <div class="skeleton h-14 rounded-xl"></div>
-          }
-        </div>
+      <!-- ══ TAB: PANEL (estadísticas) ═══════════════════════════════════════ -->
+      @if (tab() === 'panel') {
+        <app-admin-overview [stats]="adminStats()" [loading]="adminPanelLoading()" [error]="adminPanelError()" />
       }
 
-      <!-- Table (desktop) / Cards (mobile) -->
-      @if (!loading() && !error()) {
-        @if (!filteredRows().length) {
-          <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
-            <span class="material-icons-round text-[3.5rem] text-outline-variant">event_busy</span>
-            <h3 class="font-display font-semibold text-xl">Sin resultados</h3>
-            <p class="text-sm text-on-surface-variant">Ajusta los filtros o recarga los datos.</p>
-          </div>
-        } @else {
-          <!-- Desktop table -->
-          <div class="hidden sm:block card p-0 overflow-hidden">
-            <table class="w-full text-sm text-left">
-              <thead>
-                <tr
-                  class="border-b border-outline-variant/30 text-[11px] uppercase tracking-wider text-outline bg-surface-low"
-                >
-                  <th class="px-5 py-3">Franja</th>
-                  <th class="px-5 py-3">Estado</th>
-                  <th class="px-5 py-3">Cliente</th>
-                  <th class="px-5 py-3">Teléfono</th>
-                  <th class="px-5 py-3">Servicio</th>
-                  <th class="px-5 py-3">Notas</th>
-                  <th class="px-5 py-3">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (row of filteredRows(); track row._rowIndex) {
-                  <tr class="border-b border-outline-variant/20 hover:bg-surface-low transition">
-                    <td class="px-5 py-3.5 font-display font-semibold">{{ row.franja }}</td>
-                    <td class="px-5 py-3.5"><app-badge [status]="row.disponibilidad" /></td>
-                    <td class="px-5 py-3.5">{{ row.cliente || '—' }}</td>
-                    <td class="px-5 py-3.5">{{ row.telefono || '—' }}</td>
-                    <td class="px-5 py-3.5">
-                      <span class="service-tag">{{ row.servicio || '—' }}</span>
-                    </td>
-                    <td class="px-5 py-3.5 text-on-surface-variant max-w-[160px] truncate">{{ row.notas || '—' }}</td>
-                    <td class="px-5 py-3.5">
-                      @if (!isFreeSlot(row)) {
-                        <button
-                          class="btn-primary btn-sm gap-1"
-                          [disabled]="updating() === row._rowIndex"
-                          (click)="openModal(row)"
-                        >
-                          <span class="material-icons-round text-[0.875rem]">edit</span>
-                        </button>
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
+      <!-- ══ TAB: RESEÑAS (moderación) ═══════════════════════════════════════ -->
+      @if (tab() === 'resenas') {
+        <app-admin-reviews
+          [reviews]="allReviews()"
+          [loading]="adminPanelLoading()"
+          [deletingReviewId]="deletingReviewId()"
+          (deleteReview)="deleteReview($event)"
+        />
+      }
 
-          <!-- Mobile cards -->
-          <div class="flex flex-col gap-3 sm:hidden">
-            @for (row of filteredRows(); track row._rowIndex) {
-              <div class="card flex flex-col gap-2">
-                <div class="flex items-center justify-between">
-                  <span class="font-display font-bold text-lg">{{ row.franja }}</span>
-                  <app-badge [status]="row.disponibilidad" />
-                </div>
-                @if (row.cliente) {
-                  <p class="text-sm text-on-surface-variant">
-                    <span class="font-semibold text-on-surface">{{ row.cliente }}</span>
-                    @if (row.telefono) {
-                      · {{ row.telefono }}
-                    }
-                  </p>
-                }
-                @if (row.servicio) {
-                  <span class="service-tag self-start">{{ row.servicio }}</span>
-                }
-                @if (row.notas) {
-                  <p class="text-xs text-on-surface-variant">{{ row.notas }}</p>
-                }
-                @if (!isFreeSlot(row)) {
-                  <button class="btn-secondary btn-sm self-end gap-1 mt-1" (click)="openModal(row)">
-                    <span class="material-icons-round text-[0.875rem]">edit</span>
-                    Cambiar estado
-                  </button>
-                }
+      <!-- ══ TAB: PAGOS ════════════════════════════════════════════════════ -->
+      @if (tab() === 'pagos') {
+        <app-admin-payments
+          [payments]="payments()"
+          [revenue]="adminStats()?.revenue ?? 0"
+          [filter]="adminPaymentFilter()"
+          [paidUpdating]="paidUpdating()"
+          (filterChange)="setPaymentFilter($event)"
+          (refresh)="loadAdminPayments()"
+          (paymentStatusChange)="setPaymentStatus($event.payment, $event.status)"
+        />
+      }
+
+      @if (tab() === 'suscripciones') {
+        <app-admin-subscriptions [token]="adminToken()" />
+      }
+
+      <!-- ══ TAB: RESERVAS ═══════════════════════════════════════════ -->
+      @if (tab() === 'reservas') {
+        <div class="flex-1 p-4 sm:p-6 flex flex-col gap-5 max-w-6xl mx-auto w-full">
+          <!-- Stats -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            @for (s of stats(); track s.label) {
+              <div class="card flex flex-col gap-1.5">
+                <p class="text-[11px] uppercase tracking-widest text-outline font-semibold">{{ s.label }}</p>
+                <p class="font-display font-bold text-2xl text-on-surface">{{ s.value }}</p>
               </div>
             }
           </div>
-        }
-      }
-    </div>
-  }
 
-  <!-- ══ TAB: SERVICIOS ══════════════════════════════════════════ -->
-  @if (tab() === 'servicios') {
-    <div class="flex-1 p-4 sm:p-6 flex flex-col gap-6 max-w-xl mx-auto w-full">
-      <div>
-        <h2 class="font-display font-semibold text-[1.375rem]">Servicios</h2>
-        <p class="text-sm text-on-surface-variant mt-1">Administra la lista de servicios disponibles.</p>
-      </div>
-
-      <!-- Add service form -->
-      <form [formGroup]="serviceForm" (ngSubmit)="addService()" class="card flex flex-col gap-4">
-        <p class="section-label">Nuevo servicio</p>
-        <div class="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
-          <div class="flex-1 w-full">
-            <label class="form-label" for="svcNombre">Nombre del servicio</label>
-            <div class="icon-field">
-              <span class="material-icons-round" aria-hidden="true">sell</span>
+          <!-- Search + filter -->
+          <div class="flex flex-col sm:flex-row gap-3">
+            <div class="icon-field flex-1">
+              <span class="material-icons-round" aria-hidden="true">search</span>
               <input
-                id="svcNombre"
-                type="text"
+                type="search"
                 class="form-input"
-                placeholder="Ej. Corte de cabello"
-                formControlName="nombre"
-                autocomplete="off"
+                placeholder="Buscar cliente, servicio…"
+                [value]="searchQuery()"
+                (input)="searchQuery.set(getInputValue($event))"
               />
             </div>
+            <select
+              class="form-select sm:w-48"
+              [value]="filterStatus()"
+              (change)="filterStatus.set(getInputValue($event))"
+            >
+              <option value="">Todos</option>
+              <option value="disponible">Disponibles</option>
+              <option value="pendiente">Pendientes</option>
+              <option value="reservado">Reservados</option>
+              <option value="confirmado">Confirmados</option>
+            </select>
           </div>
-          <button
-            type="submit"
-            class="flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-semibold text-white transition disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap w-full sm:w-auto flex-shrink-0 bg-gradient-to-br from-primary to-primary-container"
-            [disabled]="serviceForm.invalid || addingService()"
-          >
-            @if (addingService()) {
-              <span class="material-icons-round text-base animate-spin">refresh</span>
-              Guardando…
-            } @else {
-              <span class="material-icons-round text-base">add_circle</span>
-              Agregar servicio
-            }
-          </button>
-        </div>
-      </form>
 
-      <!-- Services list -->
-      @if (servicesLoading()) {
-        <div class="flex flex-col gap-2">
-          <div class="skeleton h-14 rounded-xl"></div>
-          <div class="skeleton h-14 rounded-xl"></div>
-          <div class="skeleton h-14 rounded-xl"></div>
-        </div>
-      }
-      @if (!servicesLoading()) {
-        @if (!services().length) {
-          <div class="flex flex-col items-center justify-center gap-4 py-14 text-center">
-            <div class="w-16 h-16 rounded-full flex items-center justify-center bg-surface-container">
-              <span class="material-icons-round text-3xl text-outline">category</span>
+          <!-- Error -->
+          @if (error() && !loading()) {
+            <div class="bg-error-container rounded-xl p-4 flex items-center gap-3 text-error-on-container">
+              <span class="material-icons-round">warning</span>
+              <p class="text-sm">{{ error() }}</p>
             </div>
-            <div>
-              <h3 class="font-display font-semibold text-base">Sin servicios aún</h3>
-              <p class="text-sm mt-1 text-outline">Agrega el primero usando el formulario de arriba.</p>
-            </div>
-          </div>
-        } @else {
-          <div>
-            <p class="section-label">
-              {{ services().length }} servicio{{ services().length !== 1 ? 's' : '' }} registrado{{
-                services().length !== 1 ? 's' : ''
-              }}
-            </p>
+          }
+
+          <!-- Skeleton -->
+          @if (loading()) {
             <div class="flex flex-col gap-2">
-              @for (svc of services(); track svc; let i = $index) {
-                <div class="flex items-center gap-4 px-5 py-4 rounded-xl transition bg-surface-lowest shadow-card">
-                  <div class="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-primary-fixed">
-                    <span class="material-icons-round text-[1.1rem] text-primary">spa</span>
-                  </div>
-                  <span class="font-medium flex-1">{{ svc }}</span>
-                  <button
-                    class="w-9 h-9 rounded-lg flex items-center justify-center transition bg-error-container text-error-on-container disabled:opacity-40 disabled:cursor-not-allowed"
-                    (click)="deleteService(svc)"
-                    [disabled]="deletingService() === svc"
-                    [attr.aria-label]="'Eliminar ' + svc"
-                  >
-                    @if (deletingService() === svc) {
-                      <span class="material-icons-round text-base animate-spin">refresh</span>
-                    } @else {
-                      <span class="material-icons-round text-base">delete_outline</span>
-                    }
-                  </button>
-                </div>
+              @for (i of [1, 2, 3, 4]; track i) {
+                <div class="skeleton h-14 rounded-xl"></div>
               }
             </div>
-          </div>
-        }
-      }
-    </div>
-  }
+          }
 
-  <!-- ══ TAB: NEGOCIOS ══════════════════════════════════════════ -->
-  @if (tab() === 'negocios') {
-    <app-admin-businesses
-      [adminToken]="adminToken()"
-      [adminError]="adminError()"
-      [businesses]="businesses()"
-      [businessesLoading]="businessesLoading()"
-      [searchQuery]="searchQuery()"
-      [filterStatus]="filterStatus()"
-      [togglingBusiness]="togglingBusiness()"
-      [verifyingBusiness]="verifyingBusiness()"
-      [deletingBusiness]="deletingBusiness()"
-      (retry)="initAdminToken()"
-      (editBusiness)="opennegocioModal($event)"
-      (toggleBusiness)="toggleBusiness($event)"
-      (verifyBusiness)="verifyBusiness($event)"
-      (deleteBusiness)="deleteBusiness($event)"
-      (searchChange)="searchQuery.set($event)"
-      (statusChange)="filterStatus.set($event)"
-    />
-  }
+          <!-- Table (desktop) / Cards (mobile) -->
+          @if (!loading() && !error()) {
+            @if (!filteredRows().length) {
+              <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
+                <span class="material-icons-round text-[3.5rem] text-outline-variant">event_busy</span>
+                <h3 class="font-display font-semibold text-xl">Sin resultados</h3>
+                <p class="text-sm text-on-surface-variant">Ajusta los filtros o recarga los datos.</p>
+              </div>
+            } @else {
+              <!-- Desktop table -->
+              <div class="hidden sm:block card p-0 overflow-hidden">
+                <table class="w-full text-sm text-left">
+                  <thead>
+                    <tr
+                      class="border-b border-outline-variant/30 text-[11px] uppercase tracking-wider text-outline bg-surface-low"
+                    >
+                      <th class="px-5 py-3">Franja</th>
+                      <th class="px-5 py-3">Estado</th>
+                      <th class="px-5 py-3">Cliente</th>
+                      <th class="px-5 py-3">Teléfono</th>
+                      <th class="px-5 py-3">Servicio</th>
+                      <th class="px-5 py-3">Notas</th>
+                      <th class="px-5 py-3">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of filteredRows(); track row._rowIndex) {
+                      <tr class="border-b border-outline-variant/20 hover:bg-surface-low transition">
+                        <td class="px-5 py-3.5 font-display font-semibold">{{ row.franja }}</td>
+                        <td class="px-5 py-3.5"><app-badge [status]="row.disponibilidad" /></td>
+                        <td class="px-5 py-3.5">{{ row.cliente || '—' }}</td>
+                        <td class="px-5 py-3.5">{{ row.telefono || '—' }}</td>
+                        <td class="px-5 py-3.5">
+                          <span class="service-tag">{{ row.servicio || '—' }}</span>
+                        </td>
+                        <td class="px-5 py-3.5 text-on-surface-variant max-w-[160px] truncate">
+                          {{ row.notas || '—' }}
+                        </td>
+                        <td class="px-5 py-3.5">
+                          @if (!isFreeSlot(row)) {
+                            <button
+                              class="btn-primary btn-sm gap-1"
+                              [disabled]="updating() === row._rowIndex"
+                              (click)="openModal(row)"
+                            >
+                              <span class="material-icons-round text-[0.875rem]">edit</span>
+                            </button>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
 
-  <!-- ══ TAB: AJUSTES ════════════════════════════════════════════ -->
-  @if (tab() === 'ajustes') {
-    <div class="flex-1 p-4 sm:p-6 flex flex-col gap-6 max-w-xl mx-auto w-full">
-      <div>
-        <h2 class="font-display font-semibold text-[1.375rem]">Ajustes</h2>
-        <p class="text-sm text-on-surface-variant mt-1">Configura la conexión y seguridad.</p>
-      </div>
-
-      <!-- Sheet info -->
-      <div class="card flex flex-col gap-2">
-        <p class="section-label">Google Sheets</p>
-        <p class="text-xs text-on-surface-variant">ID de la hoja activa:</p>
-        <code class="bg-surface-low rounded-md px-3 py-2 text-xs break-all font-mono text-primary">
-          {{ sheetId }}
-        </code>
-        <p class="text-xs text-on-surface-variant mt-1">
-          Asegúrate de que la hoja tenga permisos de "Cualquier persona con el enlace puede ver".
-        </p>
-      </div>
-
-      <!-- PIN change -->
-      <form [formGroup]="pinForm" (ngSubmit)="changePin()" class="card flex flex-col gap-4">
-        <p class="section-label">Cambiar PIN de administrador</p>
-        <div>
-          <label class="form-label" for="currentPin">PIN actual</label>
-          <div class="icon-field has-toggle">
-            <span class="material-icons-round" aria-hidden="true">lock</span>
-            <input
-              id="currentPin"
-              [type]="showCurrentPin() ? 'text' : 'password'"
-              class="form-input"
-              inputmode="numeric"
-              maxlength="8"
-              formControlName="current"
-              placeholder="••••"
-              autocomplete="current-password"
-            />
-            <button
-              type="button"
-              class="password-toggle"
-              [attr.aria-label]="showCurrentPin() ? 'Ocultar PIN' : 'Mostrar PIN'"
-              [attr.aria-pressed]="showCurrentPin()"
-              (click)="toggleCurrentPin()"
-            >
-              <span class="material-icons-round" aria-hidden="true">{{
-                showCurrentPin() ? 'visibility_off' : 'visibility'
-              }}</span>
-            </button>
-          </div>
-        </div>
-        <div>
-          <label class="form-label" for="newPin">Nuevo PIN</label>
-          <div class="icon-field has-toggle">
-            <span class="material-icons-round" aria-hidden="true">lock</span>
-            <input
-              id="newPin"
-              [type]="showNewPin() ? 'text' : 'password'"
-              class="form-input"
-              inputmode="numeric"
-              maxlength="8"
-              formControlName="next"
-              placeholder="••••"
-              autocomplete="new-password"
-            />
-            <button
-              type="button"
-              class="password-toggle"
-              [attr.aria-label]="showNewPin() ? 'Ocultar PIN' : 'Mostrar PIN'"
-              [attr.aria-pressed]="showNewPin()"
-              (click)="toggleNewPin()"
-            >
-              <span class="material-icons-round" aria-hidden="true">{{
-                showNewPin() ? 'visibility_off' : 'visibility'
-              }}</span>
-            </button>
-          </div>
-          @if (pinError()) {
-            <p class="text-xs text-error mt-1">{{ pinError() }}</p>
+              <!-- Mobile cards -->
+              <div class="flex flex-col gap-3 sm:hidden">
+                @for (row of filteredRows(); track row._rowIndex) {
+                  <div class="card flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                      <span class="font-display font-bold text-lg">{{ row.franja }}</span>
+                      <app-badge [status]="row.disponibilidad" />
+                    </div>
+                    @if (row.cliente) {
+                      <p class="text-sm text-on-surface-variant">
+                        <span class="font-semibold text-on-surface">{{ row.cliente }}</span>
+                        @if (row.telefono) {
+                          · {{ row.telefono }}
+                        }
+                      </p>
+                    }
+                    @if (row.servicio) {
+                      <span class="service-tag self-start">{{ row.servicio }}</span>
+                    }
+                    @if (row.notas) {
+                      <p class="text-xs text-on-surface-variant">{{ row.notas }}</p>
+                    }
+                    @if (!isFreeSlot(row)) {
+                      <button class="btn-secondary btn-sm self-end gap-1 mt-1" (click)="openModal(row)">
+                        <span class="material-icons-round text-[0.875rem]">edit</span>
+                        Cambiar estado
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            }
           }
         </div>
-        <button type="submit" class="btn-primary btn-sm self-end" [disabled]="pinForm.invalid">Guardar PIN</button>
-      </form>
-    </div>
-  }
+      }
+
+      <!-- ══ TAB: SERVICIOS ══════════════════════════════════════════ -->
+      @if (tab() === 'servicios') {
+        <div class="flex-1 p-4 sm:p-6 flex flex-col gap-6 max-w-xl mx-auto w-full">
+          <div>
+            <h2 class="font-display font-semibold text-[1.375rem]">Servicios</h2>
+            <p class="text-sm text-on-surface-variant mt-1">Administra la lista de servicios disponibles.</p>
+          </div>
+
+          <!-- Add service form -->
+          <form [formGroup]="serviceForm" (ngSubmit)="addService()" class="card flex flex-col gap-4">
+            <p class="section-label">Nuevo servicio</p>
+            <div class="flex flex-col sm:flex-row gap-3 items-start sm:items-end">
+              <div class="flex-1 w-full">
+                <label class="form-label" for="svcNombre">Nombre del servicio</label>
+                <div class="icon-field">
+                  <span class="material-icons-round" aria-hidden="true">sell</span>
+                  <input
+                    id="svcNombre"
+                    type="text"
+                    class="form-input"
+                    placeholder="Ej. Corte de cabello"
+                    formControlName="nombre"
+                    autocomplete="off"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                class="flex items-center justify-center gap-2 px-6 py-3 rounded-lg font-semibold text-white transition disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap w-full sm:w-auto flex-shrink-0 bg-gradient-to-br from-primary to-primary-container"
+                [disabled]="serviceForm.invalid || addingService()"
+              >
+                @if (addingService()) {
+                  <span class="material-icons-round text-base animate-spin">refresh</span>
+                  Guardando…
+                } @else {
+                  <span class="material-icons-round text-base">add_circle</span>
+                  Agregar servicio
+                }
+              </button>
+            </div>
+          </form>
+
+          <!-- Services list -->
+          @if (servicesLoading()) {
+            <div class="flex flex-col gap-2">
+              <div class="skeleton h-14 rounded-xl"></div>
+              <div class="skeleton h-14 rounded-xl"></div>
+              <div class="skeleton h-14 rounded-xl"></div>
+            </div>
+          }
+          @if (!servicesLoading()) {
+            @if (!services().length) {
+              <div class="flex flex-col items-center justify-center gap-4 py-14 text-center">
+                <div class="w-16 h-16 rounded-full flex items-center justify-center bg-surface-container">
+                  <span class="material-icons-round text-3xl text-outline">category</span>
+                </div>
+                <div>
+                  <h3 class="font-display font-semibold text-base">Sin servicios aún</h3>
+                  <p class="text-sm mt-1 text-outline">Agrega el primero usando el formulario de arriba.</p>
+                </div>
+              </div>
+            } @else {
+              <div>
+                <p class="section-label">
+                  {{ services().length }} servicio{{ services().length !== 1 ? 's' : '' }} registrado{{
+                    services().length !== 1 ? 's' : ''
+                  }}
+                </p>
+                <div class="flex flex-col gap-2">
+                  @for (svc of services(); track svc; let i = $index) {
+                    <div class="flex items-center gap-4 px-5 py-4 rounded-xl transition bg-surface-lowest shadow-card">
+                      <div class="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 bg-primary-fixed">
+                        <span class="material-icons-round text-[1.1rem] text-primary">spa</span>
+                      </div>
+                      <span class="font-medium flex-1">{{ svc }}</span>
+                      <button
+                        class="w-9 h-9 rounded-lg flex items-center justify-center transition bg-error-container text-error-on-container disabled:opacity-40 disabled:cursor-not-allowed"
+                        (click)="deleteService(svc)"
+                        [disabled]="deletingService() === svc"
+                        [attr.aria-label]="'Eliminar ' + svc"
+                      >
+                        @if (deletingService() === svc) {
+                          <span class="material-icons-round text-base animate-spin">refresh</span>
+                        } @else {
+                          <span class="material-icons-round text-base">delete_outline</span>
+                        }
+                      </button>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+          }
+        </div>
+      }
+
+      <!-- ══ TAB: NEGOCIOS ══════════════════════════════════════════ -->
+      @if (tab() === 'negocios') {
+        <app-admin-businesses
+          [adminToken]="adminToken()"
+          [adminError]="adminError()"
+          [businesses]="businesses()"
+          [businessesLoading]="businessesLoading()"
+          [searchQuery]="searchQuery()"
+          [filterStatus]="filterStatus()"
+          [togglingBusiness]="togglingBusiness()"
+          [verifyingBusiness]="verifyingBusiness()"
+          [deletingBusiness]="deletingBusiness()"
+          (retry)="initAdminToken()"
+          (editBusiness)="opennegocioModal($event)"
+          (toggleBusiness)="toggleBusiness($event)"
+          (verifyBusiness)="verifyBusiness($event)"
+          (deleteBusiness)="deleteBusiness($event)"
+          (searchChange)="searchQuery.set($event)"
+          (statusChange)="filterStatus.set($event)"
+        />
+      }
+
+      <!-- ══ TAB: AJUSTES ════════════════════════════════════════════ -->
+      @if (tab() === 'ajustes') {
+        <div class="flex-1 p-4 sm:p-6 flex flex-col gap-6 max-w-xl mx-auto w-full">
+          <div>
+            <h2 class="font-display font-semibold text-[1.375rem]">Ajustes</h2>
+            <p class="text-sm text-on-surface-variant mt-1">Configura la conexión y seguridad.</p>
+          </div>
+
+          <!-- Sheet info -->
+          <div class="card flex flex-col gap-2">
+            <p class="section-label">Google Sheets</p>
+            <p class="text-xs text-on-surface-variant">ID de la hoja activa:</p>
+            <code class="bg-surface-low rounded-md px-3 py-2 text-xs break-all font-mono text-primary">
+              {{ sheetId }}
+            </code>
+            <p class="text-xs text-on-surface-variant mt-1">
+              Asegúrate de que la hoja tenga permisos de "Cualquier persona con el enlace puede ver".
+            </p>
+          </div>
+
+          <!-- PIN change -->
+          <form [formGroup]="pinForm" (ngSubmit)="changePin()" class="card flex flex-col gap-4">
+            <p class="section-label">Cambiar PIN de administrador</p>
+            <div>
+              <label class="form-label" for="currentPin">PIN actual</label>
+              <div class="icon-field has-toggle">
+                <span class="material-icons-round" aria-hidden="true">lock</span>
+                <input
+                  id="currentPin"
+                  [type]="showCurrentPin() ? 'text' : 'password'"
+                  class="form-input"
+                  inputmode="numeric"
+                  maxlength="8"
+                  formControlName="current"
+                  placeholder="••••"
+                  autocomplete="current-password"
+                />
+                <button
+                  type="button"
+                  class="password-toggle"
+                  [attr.aria-label]="showCurrentPin() ? 'Ocultar PIN' : 'Mostrar PIN'"
+                  [attr.aria-pressed]="showCurrentPin()"
+                  (click)="toggleCurrentPin()"
+                >
+                  <span class="material-icons-round" aria-hidden="true">{{
+                    showCurrentPin() ? 'visibility_off' : 'visibility'
+                  }}</span>
+                </button>
+              </div>
+            </div>
+            <div>
+              <label class="form-label" for="newPin">Nuevo PIN</label>
+              <div class="icon-field has-toggle">
+                <span class="material-icons-round" aria-hidden="true">lock</span>
+                <input
+                  id="newPin"
+                  [type]="showNewPin() ? 'text' : 'password'"
+                  class="form-input"
+                  inputmode="numeric"
+                  maxlength="8"
+                  formControlName="next"
+                  placeholder="••••"
+                  autocomplete="new-password"
+                />
+                <button
+                  type="button"
+                  class="password-toggle"
+                  [attr.aria-label]="showNewPin() ? 'Ocultar PIN' : 'Mostrar PIN'"
+                  [attr.aria-pressed]="showNewPin()"
+                  (click)="toggleNewPin()"
+                >
+                  <span class="material-icons-round" aria-hidden="true">{{
+                    showNewPin() ? 'visibility_off' : 'visibility'
+                  }}</span>
+                </button>
+              </div>
+              @if (pinError()) {
+                <p class="text-xs text-error mt-1">{{ pinError() }}</p>
+              }
+            </div>
+            <button type="submit" class="btn-primary btn-sm self-end" [disabled]="pinForm.invalid">Guardar PIN</button>
+          </form>
+        </div>
+      }
+    </main>
+  </div>
 
   <!-- ══ MODAL: Negocio ══════════════════════════════════════════ -->
   @if (shownegocioModal()) {

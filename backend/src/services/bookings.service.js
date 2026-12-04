@@ -72,9 +72,24 @@ async function createBooking(payload = {}) {
   }
 
   try {
-    const providerCheck = await db.query('SELECT id FROM businesses WHERE id = $1', [providerId]);
+    const providerCheck = await db.query(
+      `SELECT b.id, b.reservations_enabled
+         FROM businesses b
+        WHERE b.id = $1
+          AND b.active
+          AND EXISTS (
+            SELECT 1 FROM business_subscriptions s
+             WHERE s.business_id = b.id
+               AND s.status = 'active'
+               AND s.current_period_end > now()
+          )`,
+      [providerId]
+    );
     if (!providerCheck.rows.length) {
       return { ok: false, status: 404, message: 'Proveedor no encontrado' };
+    }
+    if (!providerCheck.rows[0].reservations_enabled) {
+      return { ok: false, status: 409, message: 'Las reservas están desactivadas para este negocio.' };
     }
 
     const customerCheck = await db.query('SELECT id FROM customers WHERE id = $1', [customerId]);

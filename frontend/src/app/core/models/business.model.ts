@@ -22,10 +22,14 @@ export interface Business {
   logo?: string;
   storeCoverImage?: string;
   phone?: string;
+  phoneContactEnabled?: boolean;
   facebook?: string;
   instagram?: string;
   tiktok?: string;
   whatsapp?: string;
+  whatsappContactEnabled?: boolean;
+  reservationsEnabled?: boolean;
+  reservationPaymentRequired?: boolean;
   linkedin?: string;
   active?: boolean;
   sheetId?: string;
@@ -51,10 +55,12 @@ export interface NewBusinessPayload {
   logo?: string;
   storeCoverImage?: string;
   phone?: string;
+  phoneContactEnabled?: boolean;
   facebook?: string;
   instagram?: string;
   tiktok?: string;
   whatsapp?: string;
+  whatsappContactEnabled?: boolean;
   linkedin?: string;
   tags?: string[] | string;
   pin: string;

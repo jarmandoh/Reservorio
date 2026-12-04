@@ -7,6 +7,7 @@ const { requireAuth, canAccessBusinessId } = require('../middleware/auth');
 const { handleValidation } = require('../middleware/validation');
 const db = require('../db');
 const { syncInBackground } = require('../services/syncService');
+const businessesService = require('../services/businesses.service');
 
 const router = express.Router();
 
@@ -64,6 +65,9 @@ router.post('/', requireAuth, reservationCreateValidators, validateReservation, 
   const { businessId, franja, cliente, telefono, servicio, notas } = req.body ?? {};
   if (!canAccessBusinessId(req, res, businessId)) return;
   try {
+    if (!(await businessesService.isReservationsEnabled(businessId))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     const { rows: taken } = await db.query(
       `SELECT id FROM reservations WHERE business_id = $1 AND franja = $2 AND disponibilidad != 'Disponible'`,
       [businessId, clean(franja)]

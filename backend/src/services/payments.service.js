@@ -51,8 +51,10 @@ function normalizePaymentInput(payload = {}) {
 
 async function getBookingPaymentDetails(bookingId) {
   const { rows } = await db.query(
-    `SELECT b.id, b.provider_id, b.customer_id, b.service_id, s.precio
+    `SELECT b.id, b.provider_id, b.customer_id, b.service_id,
+            business.reservation_payment_required, s.precio
        FROM bookings b
+       JOIN businesses business ON business.id = b.provider_id
        LEFT JOIN services s
          ON s.business_id = b.provider_id
         AND s.nombre = b.service_id
@@ -92,16 +94,10 @@ function validateBookingPaymentIdentity(payload, booking) {
 function canAccessPaymentBooking(authPayload, booking) {
   if (!authPayload) return { ok: false, status: 401, message: 'Token requerido' };
   if (authPayload.role === 'admin' || authPayload.role === 'owner') return { ok: true };
-  if (
-    authPayload.role === 'customer' &&
-    String(authPayload.customerId) === String(booking.customer_id)
-  ) {
+  if (authPayload.role === 'customer' && String(authPayload.customerId) === String(booking.customer_id)) {
     return { ok: true };
   }
-  if (
-    authPayload.role === 'business-admin' &&
-    String(authPayload.businessId) === String(booking.provider_id)
-  ) {
+  if (authPayload.role === 'business-admin' && String(authPayload.businessId) === String(booking.provider_id)) {
     return { ok: true };
   }
   return { ok: false, status: 403, message: 'Sin acceso a esta reserva' };
@@ -176,6 +172,9 @@ async function createPayment(payload = {}, idempotencyKey, authPayload) {
   if (!identity.ok) return identity;
   const access = canAccessPaymentBooking(authPayload, booking);
   if (!access.ok) return access;
+  if (authPayload?.role === 'customer' && booking.reservation_payment_required !== true) {
+    return { ok: false, status: 409, message: 'Este negocio no requiere pago para reservar.' };
+  }
 
   const providerId = booking.provider_id;
   const customerId = booking.customer_id;
@@ -431,6 +430,9 @@ async function createCheckoutSession(payload = {}, idempotencyKey, authPayload) 
   if (!identity.ok) return identity;
   const access = canAccessPaymentBooking(authPayload, booking);
   if (!access.ok) return access;
+  if (authPayload?.role === 'customer' && booking.reservation_payment_required !== true) {
+    return { ok: false, status: 409, message: 'Este negocio no requiere pago para reservar.' };
+  }
 
   const providerId = booking.provider_id;
   const customerId = booking.customer_id;

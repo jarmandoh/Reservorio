@@ -27,6 +27,7 @@ import { Business } from '../../core/models/business.model';
 import { CatalogProduct } from '../../core/models/catalog.model';
 import { BusinessProfileComponent } from './business-profile.component';
 import { BusinessSubscriptionComponent } from './business-subscription.component';
+import { BusinessReservationSettingsComponent } from './business-reservation-settings.component';
 import {
   calculateBusinessAnalytics,
   groupReservationActivity,
@@ -37,7 +38,14 @@ type BusinessAdminTab = 'analytics' | 'reservas' | 'clientes' | 'servicios' | 'p
 
 @Component({
   selector: 'app-business-admin',
-  imports: [CommonModule, ReactiveFormsModule, BadgeComponent, BusinessProfileComponent, BusinessSubscriptionComponent],
+  imports: [
+    CommonModule,
+    ReactiveFormsModule,
+    BadgeComponent,
+    BusinessProfileComponent,
+    BusinessSubscriptionComponent,
+    BusinessReservationSettingsComponent,
+  ],
   template: `
     <div class="min-h-dvh bg-surface">
       <!-- Mobile top bar -->
@@ -219,6 +227,18 @@ type BusinessAdminTab = 'analytics' | 'reservas' | 'clientes' | 'servicios' | 'p
 
           <!-- TAB: RESERVAS ──────────────────────────────────────────────── -->
           @if (tab() === 'reservas') {
+            <app-business-reservation-settings
+              [business]="business()"
+              [services]="services()"
+              [availableSlotCount]="availableSlotCount()"
+              [businessId]="profileBusinessId"
+              [token]="profileToken"
+              (saved)="loadBusiness()"
+              (navigateTo)="setTab($event)"
+            />
+          }
+
+          @if (tab() === 'reservas' && business()?.reservationsEnabled) {
             <div class="flex-1 p-4 sm:p-6 flex flex-col gap-5 max-w-4xl mx-auto w-full">
               <div class="flex items-center justify-between">
                 <h2 class="font-display font-semibold text-[1.375rem]">Agendamiento</h2>
@@ -1111,18 +1131,14 @@ export class BusinessAdminComponent implements OnInit, OnDestroy {
 
   readonly tabs = computed(() => {
     const all: { id: BusinessAdminTab; label: string; icon: string }[] = [
+      { id: 'reservas', label: 'Reservas', icon: 'event_note' },
+      { id: 'analytics', label: 'Analytics', icon: 'insights' },
       { id: 'clientes', label: 'Clientes', icon: 'groups' },
       { id: 'servicios', label: 'Servicios', icon: 'spa' },
       { id: 'productos', label: 'Productos', icon: 'inventory_2' },
       { id: 'perfil', label: 'Perfil', icon: 'storefront' },
       { id: 'google', label: 'Sheets', icon: 'table_chart' },
     ];
-    const b = this.business();
-    const hasAgenda = !b || b.businessType === 'appointment';
-    if (hasAgenda) {
-      all.unshift({ id: 'analytics', label: 'Analytics', icon: 'insights' });
-      all.unshift({ id: 'reservas', label: 'Agendamiento', icon: 'event_note' });
-    }
     return all;
   });
 
@@ -1177,6 +1193,9 @@ export class BusinessAdminComponent implements OnInit, OnDestroy {
   }
 
   readonly resStats = computed(() => summarizeReservations(this.reservations()));
+  readonly availableSlotCount = computed(
+    () => this.reservations().filter(reservation => reservation.disponibilidad === 'Disponible').length
+  );
 
   readonly filteredRes = computed(() => {
     let rows = this.reservations();
@@ -1359,9 +1378,6 @@ export class BusinessAdminComponent implements OnInit, OnDestroy {
       .subscribe({
         next: found => {
           this.business.set(found);
-          if (found && found.businessType !== 'appointment' && this.tab() === 'reservas') {
-            this.tab.set('servicios');
-          }
         },
         error: () => {
           this.toast.error('No se pudo cargar el negocio.');

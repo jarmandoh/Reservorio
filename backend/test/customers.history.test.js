@@ -3,6 +3,7 @@
 process.env.JWT_SECRET = 'test-secret';
 
 jest.mock('../src/db', () => ({ query: jest.fn() }));
+jest.mock('../src/services/account-status.service', () => ({ isAccountActive: jest.fn().mockResolvedValue(true) }));
 jest.mock('../src/services/bookings.service', () => ({ listBookings: jest.fn() }));
 
 const jwt = require('jsonwebtoken');

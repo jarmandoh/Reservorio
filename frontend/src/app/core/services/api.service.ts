@@ -29,6 +29,7 @@ import { Categoria } from '../models/categorias.model';
 import { Business, NewBusinessPayload } from '../models/business.model';
 import { CatalogProduct, CloudinaryUploadedImage, CloudinaryUploadSignature } from '../models/catalog.model';
 import { Owner, OwnerAuthPayload } from '../models/owner.model';
+import { AdminUser, AdminUserRole, AdminUserUpdate } from '../models/admin-user.model';
 import {
   AdminSubscription,
   BusinessRegistrationSettings,
@@ -389,6 +390,21 @@ export class ApiService {
       .pipe(catchError(this.handleError));
   }
 
+  updateBusinessReservationSettings(
+    id: string,
+    reservationsEnabled: boolean,
+    paymentRequired: boolean,
+    token: string
+  ): Observable<ApiResponse<Business>> {
+    return this.http
+      .patch<ApiResponse<Business>>(
+        `${this.base}/businesses/${encodeURIComponent(id)}/reservation-settings`,
+        { reservationsEnabled, paymentRequired },
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
+  }
+
   toggleBusiness(id: string, token: string): Observable<ApiResponse> {
     return this.http
       .patch<ApiResponse>(`${this.base}/businesses/${id}/toggle`, {}, this.authHeader(token))
@@ -501,6 +517,43 @@ export class ApiService {
       map(r => r.data ?? []),
       catchError(this.handleError)
     );
+  }
+
+  getAdminUsers(token: string): Observable<AdminUser[]> {
+    return this.http.get<ApiResponse<AdminUser[]>>(`${this.base}/admin/users`, this.authHeader(token)).pipe(
+      map(response => response.data ?? []),
+      catchError(this.handleError)
+    );
+  }
+
+  updateAdminUser(
+    role: AdminUserRole,
+    id: string,
+    payload: AdminUserUpdate,
+    token: string
+  ): Observable<ApiResponse<AdminUser>> {
+    return this.http
+      .put<ApiResponse<AdminUser>>(
+        `${this.base}/admin/users/${role}/${encodeURIComponent(id)}`,
+        payload,
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
+  }
+
+  setAdminUserActive(
+    role: AdminUserRole,
+    id: string,
+    isActive: boolean,
+    token: string
+  ): Observable<ApiResponse<AdminUser>> {
+    return this.http
+      .patch<ApiResponse<AdminUser>>(
+        `${this.base}/admin/users/${role}/${encodeURIComponent(id)}/status`,
+        { isActive },
+        this.authHeader(token)
+      )
+      .pipe(catchError(this.handleError));
   }
 
   createCustomer(payload: CustomerPayload): Observable<ApiResponse<Customer>> {

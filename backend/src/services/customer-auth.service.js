@@ -83,7 +83,10 @@ function isExpired(row) {
 }
 
 async function findCustomerByEmail(email) {
-  const { rows } = await db.query('SELECT id, name, email, phone FROM customers WHERE email = $1', [email]);
+  const { rows } = await db.query(
+    'SELECT id, name, email, phone FROM customers WHERE email = $1 AND is_active = true',
+    [email]
+  );
   return rows[0] || null;
 }
 
@@ -289,7 +292,9 @@ async function verifyMagicLink({ token } = {}) {
       return { ok: false, status: 401, message: 'El enlace ha caducado. Solicita uno nuevo.' };
     }
 
-    const { rows } = await db.query('SELECT id, name, email, phone FROM customers WHERE id = $1', [record.customer_id]);
+    const { rows } = await db.query('SELECT id, name, email, phone FROM customers WHERE id = $1 AND is_active = true', [
+      record.customer_id,
+    ]);
     if (!rows.length) {
       await db.query('DELETE FROM customer_login_codes WHERE id = $1', [record.id]);
       return { ok: false, status: 401, message: 'Enlace inválido o ya utilizado' };

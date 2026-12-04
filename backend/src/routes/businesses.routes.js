@@ -76,6 +76,8 @@ const businessUpdateValidators = [
   body('reviews').optional().isInt({ min: 0 }).withMessage('reviews inválido'),
   body('pin').optional().trim().notEmpty().withMessage('pin requerido'),
   body('whatsapp').optional().isString().isLength({ max: 40 }).withMessage('whatsapp demasiado largo'),
+  body('phoneContactEnabled').optional().isBoolean().toBoolean().withMessage('phoneContactEnabled inválido'),
+  body('whatsappContactEnabled').optional().isBoolean().toBoolean().withMessage('whatsappContactEnabled inválido'),
   body('storeCoverImage')
     .optional()
     .isURL({ protocols: ['https'], require_protocol: true })
@@ -233,6 +235,25 @@ router.put('/:id', requireBusinessAuth, businessUpdateValidators, async (req, re
   }
 });
 
+router.patch(
+  '/:id/reservation-settings',
+  requireBusinessAuth,
+  param('id').trim().notEmpty().withMessage('id requerido'),
+  body('reservationsEnabled').isBoolean().toBoolean().withMessage('reservationsEnabled inválido'),
+  body('paymentRequired').isBoolean().toBoolean().withMessage('paymentRequired inválido'),
+  handleValidation,
+  async (req, res) => {
+    try {
+      const result = await businessesService.updateReservationSettings(req.params.id, req.body);
+      return res
+        .status(result.status)
+        .json({ ok: result.ok, ...(result.ok ? { data: result.data } : { message: result.message }) });
+    } catch (error) {
+      return res.status(500).json({ ok: false, message: error.message });
+    }
+  }
+);
+
 // PATCH /api/businesses/:id/toggle  -> activar/desactivar (solo admin)
 router.patch('/:id/toggle', requireAdmin, async (req, res) => {
   try {
@@ -274,7 +295,7 @@ router.delete('/:id', requireAdmin, async (req, res) => {
 // GET /api/businesses/:id/availability  -> público, solo franjas/estado (sin datos personales)
 router.get('/:id/availability', async (req, res) => {
   try {
-    if (!(await businessesService.isPubliclyPublished(req.params.id))) {
+    if (!(await businessesService.isReservationsEnabled(req.params.id))) {
       return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
     }
     const result = await businessesService.listAvailability(req.params.id);
@@ -337,7 +358,7 @@ router.post(`/:id/reservations`, requireAuth, reservationValidators, async (req,
     if (!isCustomer && !['admin', 'business-admin', 'owner'].includes(req.authPayload.role)) {
       return res.status(403).json({ ok: false, message: 'Requiere rol cliente o negocio' });
     }
-    if (isCustomer && !(await businessesService.isPubliclyPublished(req.params.id))) {
+    if (!(await businessesService.isReservationsEnabled(req.params.id))) {
       return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
     }
     // Solo clientes necesitan estar registrados; admin/business pueden crear slots de prueba
@@ -354,7 +375,7 @@ router.post(`/:id/reservations`, requireAuth, reservationValidators, async (req,
 // POST /api/businesses/:id/checkout  -> requiere cliente registrado; reserva + customer + booking reales
 router.post('/:id/checkout', requireCustomer, checkoutValidators, async (req, res) => {
   try {
-    if (!(await businessesService.isPubliclyPublished(req.params.id))) {
+    if (!(await businessesService.isReservationsEnabled(req.params.id))) {
       return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
     }
     const payload = { ...req.body, _customerId: req.customerId, _customerEmail: req.authPayload?.email };
@@ -387,6 +408,9 @@ router.put('/:id/reservations/:row', requireBusinessAuth, reservationUpdateValid
 // GET /api/businesses/:id/services
 router.get('/:id/services', async (req, res) => {
   try {
+    if (!(await businessesService.isPubliclyPublished(req.params.id))) {
+      return res.status(404).json({ ok: false, message: 'Tienda no disponible.' });
+    }
     const result = await businessesService.listServices(req.params.id);
     res
       .status(result.status)

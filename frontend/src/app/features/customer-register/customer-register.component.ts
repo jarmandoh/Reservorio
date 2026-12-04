@@ -80,7 +80,7 @@ import { AuthCardComponent } from '../../shared/components/auth-card/auth-card.c
             class="form-input"
             formControlName="password"
             autocomplete="new-password"
-            placeholder="Mínimo 12 caracteres"
+            placeholder="Mínimo 9 caracteres"
           />
           <button
             type="button"
@@ -95,7 +95,7 @@ import { AuthCardComponent } from '../../shared/components/auth-card/auth-card.c
           </button>
         </div>
         @if (form.controls.password.touched && form.controls.password.invalid) {
-          <p class="mt-1 text-xs text-error">La contraseña debe tener al menos 12 caracteres.</p>
+          <p class="mt-1 text-xs text-error">La contraseña debe tener al menos 9 caracteres.</p>
         }
       </div>
 
@@ -164,7 +164,7 @@ export class CustomerRegisterComponent {
     {
       name: ['', [Validators.required, Validators.minLength(2)]],
       email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(12)]],
+      password: ['', [Validators.required, Validators.minLength(9)]],
       confirmPassword: ['', [Validators.required]],
       dataConsent: [false, [Validators.requiredTrue]],
     },

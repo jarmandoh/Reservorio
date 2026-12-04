@@ -6,6 +6,11 @@ jest.mock('../src/db', () => ({ query: jest.fn() }));
 jest.mock('../src/services/bookings.service', () => ({ listBookings: jest.fn() }));
 jest.mock('../src/services/customers.service', () => ({ listCustomers: jest.fn() }));
 jest.mock('../src/services/payments.service', () => ({ listPayments: jest.fn() }));
+jest.mock('../src/services/admin-users.service', () => ({
+  listAdminUsers: jest.fn(),
+  updateAdminUser: jest.fn(),
+  setAdminUserActive: jest.fn(),
+}));
 
 const request = require('supertest');
 const express = require('express');
@@ -14,6 +19,7 @@ const { sign } = require('../src/middleware/jwt');
 const bookingsService = require('../src/services/bookings.service');
 const customersService = require('../src/services/customers.service');
 const paymentsService = require('../src/services/payments.service');
+const adminUsersService = require('../src/services/admin-users.service');
 const adminRoutes = require('../src/routes/admin.routes');
 
 const ORIGINAL_DB_URL = process.env.DATABASE_URL;
@@ -33,9 +39,23 @@ describe('admin.routes — panel avanzado', () => {
   beforeEach(() => {
     process.env.DATABASE_URL = 'postgres://test';
     db.query.mockReset();
+    adminUsersService.listAdminUsers.mockClear();
+    adminUsersService.updateAdminUser.mockClear();
+    adminUsersService.setAdminUserActive.mockClear();
     bookingsService.listBookings.mockResolvedValue({ ok: true, data: [] });
     customersService.listCustomers.mockResolvedValue({ ok: true, data: [] });
     paymentsService.listPayments.mockResolvedValue({ ok: true, data: [] });
+    adminUsersService.listAdminUsers.mockResolvedValue({ ok: true, status: 200, data: [] });
+    adminUsersService.updateAdminUser.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { id: 'owner-1', role: 'owner', isActive: true },
+    });
+    adminUsersService.setAdminUserActive.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: { id: 'owner-1', role: 'owner', isActive: false },
+    });
   });
 
   afterAll(() => {
@@ -55,6 +75,56 @@ describe('admin.routes — panel avanzado', () => {
     const token = sign({ role: 'business-admin', businessId: 'b1' });
     const res = await request(buildApp()).get('/api/admin/stats').set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(403);
+  });
+
+  test('GET /users lista cuentas solo para administradores', async () => {
+    adminUsersService.listAdminUsers.mockResolvedValue({
+      ok: true,
+      status: 200,
+      data: [{ id: 'owner-1', role: 'owner', name: 'Ana', email: 'ana@example.com', phone: '', isActive: true }],
+    });
+
+    const res = await request(buildApp()).get('/api/admin/users').set('Authorization', `Bearer ${adminToken()}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data[0].role).toBe('owner');
+  });
+
+  test('GET /users rechaza solicitudes sin token', async () => {
+    const res = await request(buildApp()).get('/api/admin/users');
+
+    expect(res.status).toBe(401);
+    expect(adminUsersService.listAdminUsers).not.toHaveBeenCalled();
+  });
+
+  test('GET /users rechaza tokens que no son de administrador', async () => {
+    const token = sign({ role: 'business-admin', businessId: 'business-1' });
+    const res = await request(buildApp()).get('/api/admin/users').set('Authorization', `Bearer ${token}`);
+
+    expect(res.status).toBe(403);
+    expect(adminUsersService.listAdminUsers).not.toHaveBeenCalled();
+  });
+
+  test('PUT /users/:role/:id valida y actualiza datos de contacto', async () => {
+    const payload = { name: 'Ana', email: 'ana@example.com', phone: '+57 300 000 0000' };
+
+    const res = await request(buildApp())
+      .put('/api/admin/users/owner/owner-1')
+      .set('Authorization', `Bearer ${adminToken()}`)
+      .send(payload);
+
+    expect(res.status).toBe(200);
+    expect(adminUsersService.updateAdminUser).toHaveBeenCalledWith('owner', 'owner-1', payload);
+  });
+
+  test('PATCH /users/:role/:id/status cambia el estado de la cuenta', async () => {
+    const res = await request(buildApp())
+      .patch('/api/admin/users/customer/customer-1/status')
+      .set('Authorization', `Bearer ${adminToken()}`)
+      .send({ isActive: false });
+
+    expect(res.status).toBe(200);
+    expect(adminUsersService.setAdminUserActive).toHaveBeenCalledWith('customer', 'customer-1', false);
   });
 
   test('GET /stats devuelve agregados del marketplace', async () => {

@@ -7,6 +7,9 @@ const express = require('express');
 const { createIdempotencyDb } = require('./helpers/idempotency-db');
 const { db, state } = createIdempotencyDb();
 jest.doMock('../src/db', () => db);
+jest.doMock('../src/services/account-status.service', () => ({
+  isAccountActive: jest.fn().mockResolvedValue(true),
+}));
 jest.doMock('../src/services/notifications.service', () => ({
   deliverExternalNotification: jest.fn().mockResolvedValue(undefined),
 }));
@@ -210,16 +213,19 @@ describe('payments — más canales y confirmación manual', () => {
 
     db.query.mockClear();
     db.connect.mockClear();
-    const invalidResponse = await request(buildApp()).post('/api/payments/checkout').set('Authorization', customerAuth).send({
-      bookingId: 'b1',
-      providerId: 'neg1',
-      customerId: 'c1',
-      amount: 30,
-      currency: 'EUR',
-      method: 'card',
-      successUrl: 'http://reservorio.example/payment/success?bookingId=b1',
-      cancelUrl: 'https://reservorio.example/payment/cancel?bookingId=b1',
-    });
+    const invalidResponse = await request(buildApp())
+      .post('/api/payments/checkout')
+      .set('Authorization', customerAuth)
+      .send({
+        bookingId: 'b1',
+        providerId: 'neg1',
+        customerId: 'c1',
+        amount: 30,
+        currency: 'EUR',
+        method: 'card',
+        successUrl: 'http://reservorio.example/payment/success?bookingId=b1',
+        cancelUrl: 'https://reservorio.example/payment/cancel?bookingId=b1',
+      });
 
     expect(invalidResponse.status).toBe(400);
     expect(db.query).not.toHaveBeenCalled();

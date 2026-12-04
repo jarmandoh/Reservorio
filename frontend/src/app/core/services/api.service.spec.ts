@@ -37,6 +37,32 @@ describe('ApiService', () => {
     expect(services).toEqual(['Corte', 'Consulta']);
   });
 
+  it('loads admin users from the admin endpoint using the admin token', () => {
+    let users: unknown[] | undefined;
+    service.getAdminUsers('admin-token').subscribe(result => (users = result));
+
+    const request = http.expectOne(`${apiUrl}/admin/users`);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.headers.get('Authorization')).toBe('Bearer admin-token');
+    request.flush({
+      ok: true,
+      data: [
+        {
+          id: 'owner-1',
+          name: 'Ana',
+          email: 'ana@example.com',
+          phone: '',
+          role: 'owner',
+          isActive: true,
+        },
+      ],
+    });
+
+    expect(users).toEqual([
+      { id: 'owner-1', name: 'Ana', email: 'ana@example.com', phone: '', role: 'owner', isActive: true },
+    ]);
+  });
+
   it('sends owner credentials and returns the server error message', () => {
     let error: Error | undefined;
     service.loginOwner('owner@example.com', 'secret').subscribe({

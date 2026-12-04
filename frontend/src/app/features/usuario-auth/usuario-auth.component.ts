@@ -93,7 +93,7 @@ function passwordMatchValidator(group: { get(controlName: string): { value: unkn
                   class="form-input"
                   formControlName="password"
                   autocomplete="current-password"
-                  placeholder="Mínimo 12 caracteres"
+                  placeholder="Contraseña de tu cuenta"
                   [attr.aria-invalid]="
                     loginForm.controls.password.invalid && loginForm.controls.password.touched ? 'true' : null
                   "
@@ -115,7 +115,7 @@ function passwordMatchValidator(group: { get(controlName: string): { value: unkn
               </div>
               @if (loginForm.controls.password.touched && loginForm.controls.password.invalid) {
                 <p id="password-error" class="mt-1 text-xs text-error" role="alert">
-                  La contraseña debe tener al menos 12 caracteres.
+                  Introduce la contraseña de tu cuenta.
                 </p>
               }
             </div>
@@ -198,7 +198,7 @@ function passwordMatchValidator(group: { get(controlName: string): { value: unkn
                   class="form-input"
                   formControlName="password"
                   autocomplete="new-password"
-                  placeholder="Mínimo 12 caracteres"
+                  placeholder="Mínimo 9 caracteres"
                   [attr.aria-invalid]="
                     registerForm.controls.password.invalid && registerForm.controls.password.touched ? 'true' : null
                   "
@@ -222,7 +222,7 @@ function passwordMatchValidator(group: { get(controlName: string): { value: unkn
               </div>
               @if (registerForm.controls.password.touched && registerForm.controls.password.invalid) {
                 <p id="register-password-error" class="mt-1 text-xs text-error" role="alert">
-                  La contraseña debe tener al menos 12 caracteres.
+                  La contraseña debe tener al menos 9 caracteres.
                 </p>
               }
             </div>
@@ -297,14 +297,14 @@ export class UsuarioAuthComponent implements AfterViewInit, OnInit {
 
   readonly loginForm = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(12)]],
+    password: ['', [Validators.required]],
   });
 
   readonly registerForm = this.fb.group(
     {
       name: ['', [Validators.required, Validators.minLength(2)]],
       email: ['', [Validators.required, Validators.email]],
-      password: ['', [Validators.required, Validators.minLength(12)]],
+      password: ['', [Validators.required, Validators.minLength(9)]],
       confirmPassword: ['', [Validators.required]],
       dataConsent: [false, [Validators.requiredTrue]],
     },

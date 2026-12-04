@@ -47,7 +47,9 @@ export class BusinessProfileComponent implements OnChanges {
     location: [''],
     schedule: [''],
     phone: [''],
+    phoneContactEnabled: [false],
     whatsapp: ['', Validators.pattern(/^\+?[0-9]{7,15}$/)],
+    whatsappContactEnabled: [false],
     storeCoverImage: [''],
     cancellationPolicy: [''],
   });
@@ -71,7 +73,9 @@ export class BusinessProfileComponent implements OnChanges {
       location: this.business.location,
       schedule: this.business.schedule ?? '',
       phone: this.business.phone ?? '',
+      phoneContactEnabled: this.business.phoneContactEnabled ?? false,
       whatsapp: this.business.whatsapp ?? '',
+      whatsappContactEnabled: this.business.whatsappContactEnabled ?? false,
       storeCoverImage: this.business.storeCoverImage ?? '',
       cancellationPolicy: this.business.cancellationPolicy ?? '',
     });

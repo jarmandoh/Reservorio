@@ -10,6 +10,9 @@ const jwt = require('jsonwebtoken');
 const { createIdempotencyDb } = require('./helpers/idempotency-db');
 const { db, state } = createIdempotencyDb();
 jest.doMock('../src/db', () => db);
+jest.doMock('../src/services/account-status.service', () => ({
+  isAccountActive: jest.fn().mockResolvedValue(true),
+}));
 jest.doMock('../src/services/notifications.service', () => ({
   deliverExternalNotification: jest.fn().mockResolvedValue(undefined),
 }));
@@ -141,15 +144,12 @@ describe('Payments API', () => {
       precio: 30,
     });
 
-    const response = await request(app)
-      .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
-      .send({
-        bookingId: 'booking-other',
-        customerId: 'c1',
-        providerId: 'neg1',
-        method: 'card',
-      });
+    const response = await request(app).post('/api/payments/checkout').set('Authorization', customerAuth).send({
+      bookingId: 'booking-other',
+      customerId: 'c1',
+      providerId: 'neg1',
+      method: 'card',
+    });
 
     expect(response.status).toBe(403);
     expect(db.connect).not.toHaveBeenCalled();

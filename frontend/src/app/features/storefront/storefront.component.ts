@@ -81,6 +81,7 @@ export class StorefrontComponent implements OnInit {
   }
 
   addToCart(product: CatalogProduct): void {
+    if (!this.business()?.whatsappContactEnabled || !this.business()?.whatsapp) return;
     this.cart.update(current => ({ ...current, [product.id]: (current[product.id] ?? 0) + 1 }));
     this.cartOpen.set(true);
   }
@@ -105,9 +106,9 @@ export class StorefrontComponent implements OnInit {
 
   whatsappOrderUrl(): string | null {
     const business = this.business();
-    if (!business || !this.cartLines().length) return null;
+    if (!business?.whatsappContactEnabled || !business.whatsapp || !this.cartLines().length) return null;
     const message = createOrderMessage(business.name, this.cartLines(), this.cartTotal());
-    return createWhatsAppOrderUrl(business.whatsapp ?? '', message);
+    return createWhatsAppOrderUrl(business.whatsapp, message);
   }
 
   whatsappContactUrl(phone: string): string | null {

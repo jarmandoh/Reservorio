@@ -4,6 +4,8 @@ const { randomUUID } = require('crypto');
 const bcrypt = require('bcrypt');
 const { sign, verify } = require('../middleware/jwt');
 const db = require('../db');
+const { isAccountActive } = require('./account-status.service');
+const logger = require('../logger');
 
 const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 
@@ -68,7 +70,7 @@ async function loginOwner({ email, password }) {
 
   const owner = rows[0];
   const valid = await bcrypt.compare(passwordValue, owner.password_hash);
-  if (!valid) {
+  if (!valid || owner.is_active === false) {
     return { ok: false, status: 401, message: 'Credenciales inválidas' };
   }
 
@@ -113,6 +115,18 @@ async function refreshAccessToken(tokenValue) {
   const expMs = Number(payload.exp ?? 0) * 1000;
   if (!expMs || Date.now() > expMs + graceMs) {
     return { ok: false, status: 401, message: 'Sesión expirada; vuelve a iniciar sesión' };
+  }
+
+  if (payload.role === 'owner' || payload.role === 'customer') {
+    const accountId = payload.role === 'owner' ? payload.ownerId : payload.customerId;
+    try {
+      if (!(await isAccountActive(payload.role, accountId))) {
+        return { ok: false, status: 401, message: 'La cuenta está bloqueada; vuelve a iniciar sesión.' };
+      }
+    } catch (error) {
+      logger.error('[auth] refresh account status check failed:', error.message);
+      return { ok: false, status: 503, message: 'No se pudo verificar el estado de la cuenta.' };
+    }
   }
 
   const freshPayload = { role: payload.role };

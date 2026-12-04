@@ -34,7 +34,9 @@ describe('Products routes', () => {
   });
 
   test('lists active products publicly by business', async () => {
-    db.query.mockResolvedValueOnce({ rows: [{ id: 'product-1', name: 'Café' }] });
+    db.query
+      .mockResolvedValueOnce({ rows: [{ id: businessId }] })
+      .mockResolvedValueOnce({ rows: [{ id: 'product-1', name: 'Café' }] });
 
     const response = await request(app).get(`/api/businesses/${businessId}/products`);
 
@@ -43,6 +45,16 @@ describe('Products routes', () => {
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('WHERE business_id = $1 AND active = true'), [
       businessId,
     ]);
+  });
+
+  test('hides products for businesses without active publication', async () => {
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    const response = await request(app).get(`/api/businesses/${businessId}/products`);
+
+    expect(response.status).toBe(404);
+    expect(response.body.message).toBe('Tienda no disponible.');
+    expect(db.query).toHaveBeenCalledTimes(1);
   });
 
   test('signs an upload for the authenticated business without returning its secret', async () => {
