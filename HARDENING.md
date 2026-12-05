@@ -1,92 +1,86 @@
-# Hardening — SOC 2 / ISO 27001 / ISO 27701
+# Hardening de Reservorio — estado del proyecto
 
-Mapa de controles implementados y pendientes para MiVeci (Reservorio).
+**Revisado:** 2026-12-04
+**Alcance:** código, configuración versionada y CI del repositorio. La configuración de producción y las prácticas organizativas requieren verificación con sus responsables.
 
-## 1. Controles técnicos implementados
+Este documento es un inventario técnico; no acredita certificación SOC 2, ISO 27001 ni ISO 27701, ni constituye una auditoría completa.
 
-### Autenticación y control de acceso (ISO 27001 A.9, SOC 2 CC6)
+## 1. Controles implementados en el repositorio
 
-- JWT firmado (HS256) con expiración; refresh token rotation.
-- Supabase Auth para clientes/propietarios; PIN + allowlist (`FIREBASE_ADMIN_EMAILS`/admin claim) para admin.
-- Middlewares `requireAuth`, `requireAdmin`, `requireOwnerAuth`, `requireCustomer`, `requireAdminOrOwner`, `requireBusinessAuth` con RLS por negocio.
-- Administración de cuentas solo para administradores: `GET /api/admin/users`, `PUT /api/admin/users/:role/:id` (nombre, correo y teléfono) y `PATCH /api/admin/users/:role/:id/status` (bloquear/reactivar).
-- El bloqueo se verifica al autenticar, resolver identidades Supabase y renovar sesiones; las solicitudes OTP/enlace no emiten acceso para cuentas bloqueadas. Los cambios de correo se sincronizan con Supabase Auth desde el backend usando `SUPABASE_SERVICE_ROLE_KEY`; nunca debe configurarse en el frontend.
-- Rate limiting global (60 req/15 min) + limiters específicos por ruta (auth, PIN, analytics).
-- Validación de entrada con `express-validator` + sanitización (`sanitize.js`).
-- CORS estricto (orígenes permitidos configurables, validación en producción).
-- Trust proxy configurable para X-Forwarded-For correcto tras nginx.
+### Identidad y autorización
 
-### Criptografía (ISO 27001 A.10)
+- API Node.js/Express con PostgreSQL. El backend emite JWT HS256 tipo Bearer; también puede validar tokens de Supabase Auth cuando se configura su integración.
+- El login local de propietarios usa bcrypt; el PIN administrativo se compara con bcrypt. La emisión y las credenciales se configuran en backend, no en el frontend.
+- Hay middleware de autenticación y roles para administradores, propietarios, clientes y administradores de negocio. El acceso a negocios comprueba el identificador de negocio o la relación propietario-negocio.
+- Las cuentas de propietarios y clientes se revisan para confirmar que sigan activas al autenticar y al renovar sesiones.
+- `backend/db/init.sql` habilita y fuerza RLS en las tablas de aplicación. El contexto de rol e identidad se configura por conexión desde el backend. La eficacia real depende también de que el rol PostgreSQL de producción no sea superusuario ni tenga `BYPASSRLS`.
+- El endpoint de renovación no implementa rotación de refresh tokens: acepta un JWT de acceso expirado dentro de `REFRESH_GRACE` (6 horas por defecto) y vuelve a emitirlo. No hay revocación individual del token por servidor.
 
-- Contraseñas con bcrypt (cost 10).
-- PINs de negocio con hash bcrypt.
-- HTTPS obligatorio en producción (HSTS max-age 1 año, includeSubDomains, preload).
-- Tokens en `Authorization: Bearer` (no en query string).
+### Validación y abuso de solicitudes
 
-### Cabeceras de seguridad (SOC 2 CC6.1, ISO 27001 A.13)
+- Se usa `express-validator` en las rutas que declaran validadores; existen utilidades de validación y sanitización. No se debe asumir que todas las rutas tienen cobertura idéntica.
+- El parser JSON limita el cuerpo a 100 KB por defecto.
+- Hay limitación global de solicitudes (60 por IP cada 15 minutos por defecto) y límites más estrictos para login (10), OTP/enlaces (30) y renovación (60). El límite global se puede configurar con `RATE_LIMIT_MAX`.
+- Redis puede compartir el estado del rate limiter entre réplicas; sin Redis, el almacenamiento es en memoria por proceso.
 
-- `helmet` con CSP, HSTS, Referrer-Policy, Permissions-Policy.
-- CSP: `default-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`.
-- Permissions-Policy: camera/microphone/geolocation deshabilitados.
+### Transporte, cabeceras y CORS
 
-### Seguridad operativa (ISO 27001 A.12)
+- Express usa Helmet con CSP, HSTS, Referrer-Policy y Permissions-Policy. La CSP permite `unsafe-inline` para scripts y estilos.
+- En producción, `/metrics` exige `Authorization: Bearer <METRICS_TOKEN>` y queda deshabilitado (`404`) si no se configura. El token configurado debe tener al menos 32 bytes.
+- `frontend/nginx.conf` agrega cabeceras de seguridad y sirve el frontend en el proxy local. TLS se termina en la infraestructura configurada fuera de la aplicación.
+- En producción el backend exige `CORS_ORIGINS` y un `FRONTEND_URL` HTTPS. `TRUST_PROXY` configura la confianza en el proxy inverso.
+- CORS no sustituye autenticación ni autorización; las rutas protegidas deben validar ambas en el backend.
 
-- Logging estructurado (pino) con niveles configurables.
-- Auditoría estructurada `[AUDIT]` con redacción de PII (passwords, tokens, emails enmascarados) en `middleware/audit.js`.
-- Eventos auditados: login/register de propietario, exportación y supresión de datos.
-- Compresión gzip + caché de assets.
+### Registro, datos personales y operaciones
 
-### Suscripciones y publicación
+- Pino emite logs estructurados y redacta campos sensibles conocidos. El middleware de auditoría enmascara correos y redacta claves sensibles; esto no equivale a una detección universal de PII.
+- Existen endpoints autenticados para exportar y suprimir/anonimizar datos de cuenta, además de una página de privacidad. Su existencia no demuestra por sí sola el cumplimiento integral de derechos, retención o eliminación en copias secundarias.
+- El repositorio incluye scripts de backup/restauración y documentación de simulacros. Programación, protección, copia externa y restauraciones deben configurarse y verificarse en cada entorno.
+- El servicio systemd incluye `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem` y `ProtectHome`.
 
-- La publicación pública y el acceso a productos, servicios, disponibilidad y reservas requieren un negocio activo con suscripción vigente, excepto negocios creados durante la ventana gratuita configurada por un administrador.
-- Los pagos se realizan por transferencia y requieren aprobación manual. Configurar `TRANSFER_BANK`, `TRANSFER_BENEFICIARY` y `TRANSFER_IBAN` en el backend antes de aceptar solicitudes.
-- Los negocios existentes sin suscripción vigente no reciben una gracia automática; el panel privado permanece disponible para enviar el pago.
-- Las tablas de suscripción y notificaciones aplican RLS y separan la revisión administrativa de la lectura del propietario.
+### Pruebas y dependencias
 
-### Desarrollo seguro (ISO 27001 A.14)
+- La CI ejecuta pruebas backend, incluida una suite con PostgreSQL, pruebas y compilación del frontend, y pruebas Playwright.
+- La CI ejecuta `pnpm audit --audit-level=moderate` mediante `pnpm run security:check`.
+- La CI usa credenciales separadas para migraciones y ejecución; las pruebas RLS usan un rol de aplicación `NOSUPERUSER NOBYPASSRLS` y comprueban aislamiento entre negocios y clientes.
 
-- Validación de entrada en todas las rutas.
-- Sanitización de strings (`clean`).
-- Idempotency keys para operaciones críticas.
-- Tests automatizados (Jest backend 176, Vitest frontend 66).
+## 2. Riesgos y pendientes técnicos
 
-### Privacidad / PIMS (ISO 27701, GDPR)
+### Prioridad inmediata
 
-- Consentimiento explícito (`dataConsent`, `marketingConsent`) en creación de clientes.
-- Endpoints DSAR: `GET /api/privacy/export`, `DELETE /api/privacy/account`.
-- Redacción de PII en logs de auditoría.
-- Política de privacidad publicada en `/privacy`.
-- Minimización: solo se solicitan datos necesarios (nombre, email, teléfono opcional).
+- [x] `.env.production.example` usa el rate limit predeterminado de 60 solicitudes/15 min.
+- [x] `/metrics` exige token en producción y se deshabilita si no hay `METRICS_TOKEN`.
+- [x] La CI comprueba aislamiento RLS con un rol de aplicación sin `SUPERUSER` ni `BYPASSRLS`.
 
-## 2. Controles organizativos (pendientes de implementación formal)
+### Autenticación y sesiones
 
-- [ ] Política de gestión de accesos (alta/baja/modificación) documentada.
-- [ ] Revisión periódica de accesos (trimestral).
-- [ ] Plan de respuesta a incidentes (IRP) con tiempos de notificación (72h GDPR).
-- [ ] Plan de continuidad de negocio (BCP) y recuperación ante desastres (DRP).
-- [ ] Gestión de proveedores (Supabase, Vercel, Cloudflare) con SLAs.
-- [ ] Formación de seguridad para el equipo.
-- [ ] Inventario de activos y clasificación de información.
-- [ ] Gestión de vulnerabilidades (npm audit en CI, SAST/DAST).
-- [ ] Copias de seguridad cifradas y probadas (scripts `backup.sh`, `restore.sh`).
-- [ ] Gestión de cambios (PRs, revisiones, CI/CD).
+- [ ] **Completar la migración a cookies de sesión seguras o retirar el prototipo.** El flujo activo del frontend sigue enviando JWT Bearer obtenidos de Web Storage (`sessionStorage`/`localStorage`). Los helpers de cookies/sesión no están conectados al montaje de Express ni al flujo de autenticación; además, JavaScript no puede establecer el atributo `HttpOnly` mediante `document.cookie`.
+- [ ] **Reemplazar la renovación deslizante por un diseño de sesiones revocables.** Usar refresh tokens separados, rotación y revocación del lado servidor; revisar la ventana actual que permite renovar un JWT expirado durante varias horas.
+- [ ] **Definir rotación y revocación de claves JWT.** La validación de producción exige `JWT_SECRET` de al menos 32 caracteres, pero el esquema actual no mantiene claves anteriores ni revoca tokens emitidos individualmente.
+- [ ] **Evaluar MFA para cuentas administrativas y propietarias.**
 
-## 3. Pendientes técnicos (backlog)
+### Datos, monitoreo y proceso
 
-- [ ] Mover tokens de `localStorage` a cookies `httpOnly + Secure + SameSite` para mitigar XSS.
-- [ ] CSRF protection para cookies (si se migra a cookies).
-- [ ] Rotación automática de JWT signing keys.
-- [ ] Cifrado en reposo para datos sensibles (PII en DB).
-- [ ] MFA para administradores y propietarios.
-- [ ] Alertas de seguridad (intentos fallidos, accesos anómalos).
-- [ ] Retención y purga automática de datos (ISO 27701).
-- [ ] Tests de seguridad (OWASP ZAP / DAST en CI).
-- [ ] `npm audit` en pipeline CI con bloqueo por severidad high/critical.
+- [ ] **Definir retención y purga verificable** para datos personales, logs, cachés y backups; ensayar exportación y supresión de extremo a extremo.
+- [ ] **Verificar cifrado en reposo y gestión de claves** en el proveedor/host PostgreSQL. El repositorio no demuestra por sí solo el cifrado de discos o backups del entorno desplegado.
+- [ ] **Considerar SAST/DAST en CI.** `pnpm audit` cubre avisos conocidos de dependencias, no sustituye esas pruebas.
+- [ ] **Completar y evidenciar controles organizativos:** gestión y revisión periódica de accesos, respuesta a incidentes, continuidad/recuperación, proveedores, inventario/clasificación de información, formación y revisión de cambios.
 
-## 4. Verificación
+## 3. Requisitos de despliegue que deben confirmarse
 
-- Backend tests: 205 passed, 3 skipped.
-- Frontend build: OK; se reportaron advertencias de presupuesto de bundles.
-- Frontend tests: 87 passed.
+- [ ] Secretos únicos y fuertes en el gestor de secretos o entorno privado; no usar valores de ejemplo ni almacenar `.env` en Git.
+- [ ] En producción, configurar `JWT_SECRET`, un `ADMIN_PIN_HASH` (o un `ADMIN_PIN` fuerte), `CORS_ORIGINS`, `FRONTEND_URL` HTTPS y `OTP_DEBUG=0`; confirmar los valores efectivos y que el arranque aplique las validaciones esperadas.
+- [ ] Configurar un `METRICS_TOKEN` aleatorio de al menos 32 bytes si se necesita scraping en producción; confirmar además que el puerto del backend y `/metrics` no queden expuestos fuera de la red de monitoreo.
+- [ ] Exponer públicamente solo el frontend y el proxy TLS; mantener PostgreSQL, Redis y el puerto del backend en red privada.
+- [ ] Confirmar que el `DATABASE_URL` de producción usa un rol de aplicación de mínimo privilegio sin `SUPERUSER` ni `BYPASSRLS`.
+- [ ] Activar Redis para límites compartidos si hay más de una réplica.
+- [ ] Programar backups, protegerlos, configurar copia externa y completar simulacros de restauración en staging.
+- [ ] Verificar en el entorno publicado cabeceras, TLS, acceso a `/metrics`, límites de solicitudes y permisos del rol PostgreSQL.
 
-Última actualización: 2026-12-01.
+## 4. Referencias de implementación
+
+- Backend y middleware: `backend/src/index.js`, `backend/src/middleware/auth.js`, `backend/src/middleware/jwt.js`, `backend/src/middleware/validation.js`.
+- Roles y políticas RLS: `backend/src/db.js`, `backend/src/db-context.js`, `backend/db/init.sql`.
+- Sesiones/cookies en estado de prototipo: `backend/src/middleware/secure-cookie.js`, `backend/src/services/auth-cookie.service.js`, `frontend/src/app/core/services/cookie-auth.service.ts`.
+- CI y configuración de despliegue: `.github/workflows/ci.yml`, `.env.production.example`, `frontend/nginx.conf`, `deploy/reservorio-backend.service`.
+- Backups y simulacros: `backend/scripts/backup.sh`, `backend/scripts/backup-offsite.sh`, `backend/scripts/restore.sh`, `docs/RESTORE_DRILL.md`.

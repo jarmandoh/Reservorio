@@ -8,6 +8,7 @@ describe('Runtime security validation', () => {
   beforeEach(() => {
     process.env = { ...originalEnv };
     delete process.env.OTP_DEBUG;
+    delete process.env.METRICS_TOKEN;
   });
 
   afterAll(() => {
@@ -33,6 +34,18 @@ describe('Runtime security validation', () => {
     process.env.ADMIN_PIN = 'clave-segura-9876';
 
     expect(() => validateRuntimeConfig()).toThrow(/JWT_SECRET/i);
+  });
+
+  test('throws when the configured metrics token is too short in production', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DATABASE_URL = 'postgres://user:pass@localhost:5432/reservorio';
+    process.env.JWT_SECRET = 'a_very_long_and_secure_production_secret_123';
+    process.env.CORS_ORIGINS = 'https://app.example.com';
+    process.env.FRONTEND_URL = 'https://app.example.com';
+    process.env.ADMIN_PIN = 'clave-segura-9876';
+    process.env.METRICS_TOKEN = 'too-short';
+
+    expect(() => validateRuntimeConfig()).toThrow(/METRICS_TOKEN/i);
   });
 
   test('throws when ADMIN_PIN is missing or weak in production', () => {

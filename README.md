@@ -248,6 +248,8 @@ chmod +x scripts/dev.sh
 | `GET /health`  | Estado del servicio y conexión a PostgreSQL                                                                 |
 | `GET /metrics` | Uptime, nº de requests, errores del proceso, **desglose por status code**, uso de memoria y versión de Node |
 
+En producción, `/metrics` requiere `Authorization: Bearer <METRICS_TOKEN>`; si `METRICS_TOKEN` no está configurado, responde `404`. Mantén también el puerto del backend en una red privada.
+
 Cada request emite un log **estructurado en JSON** (con `requestId`, método, URL, status y duración en ms). El `requestId` también se devuelve en la cabecera `X-Request-Id` para correlacionar errores.
 
 ### Backups

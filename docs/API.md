@@ -504,3 +504,5 @@ Compatibilidad con el cliente anterior. Prefijo `/api`:
 ### `GET /metrics`
 
 Uptime, nº de requests, errores del proceso, desglose por status code, uso de memoria y versión de Node.
+
+En producción requiere `Authorization: Bearer <METRICS_TOKEN>`. Si no se configura `METRICS_TOKEN`, la ruta responde `404`; en entornos no productivos no requiere token.

@@ -112,6 +112,7 @@ El restaurador pide confirmación, comprueba el dump antes de borrar la base, se
 ## 7. Seguridad y release smoke
 
 - Mantén `CORS_ORIGINS` limitado a dominios reales y `OTP_DEBUG=0`.
+- `/metrics` requiere un `METRICS_TOKEN` aleatorio de al menos 32 bytes en producción; si no se define, queda deshabilitado (`404`). Configura el scraper para enviar `Authorization: Bearer <METRICS_TOKEN>` y conserva el puerto del backend en una red privada.
 - Usa `ADMIN_PIN_HASH`, secretos fuertes y webhooks de email/SMS autenticados.
 - Verifica que PostgreSQL y Redis no estén expuestos públicamente.
 - El dominio canónico por defecto es `https://reservorio.app`; si cambia, actualiza `CANONICAL_ORIGIN`, `frontend/src/index.html`, `robots.txt` y `sitemap.xml`.

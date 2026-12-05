@@ -109,7 +109,7 @@ Todos bajo `/api/` salvo `/health` y `/metrics`.
 | `GET/POST /admin/stats`, `/admin/payments`, `/admin/reviews`, `/admin/services` | admin                               | Panel de administración global                                                                       |
 | `GET/POST/DELETE /reservations`, `GET/POST/DELETE /services`                    | —                                   | Endpoints legacy (compatibilidad)                                                                    |
 | `GET /health`                                                                   | —                                   | Salud del proceso + `SELECT 1` contra la BD                                                          |
-| `GET /metrics`                                                                  | —                                   | Uptime, requests, errores, memoria, versión de Node                                                  |
+| `GET /metrics`                                                                  | `METRICS_TOKEN` en producción      | Uptime, requests, errores, memoria, versión de Node; 404 si no se configura el token                |
 
 > `/api/providers` es un alias de compatibilidad de `/api/businesses`.
 

@@ -11,10 +11,13 @@ if (RUN_INTEGRATION) {
 // ── Tests de integración con PostgreSQL real ────────────────────────────────
 // Se omiten en `npm test` normal y solo corren cuando se activan explícitamente:
 //
-// Usa únicamente una base desechable local llamada reservorio_test; los tests ejecutan TRUNCATE.
-//   export TEST_DATABASE_URL='postgres://reservorio_test:pass@127.0.0.1:5432/reservorio_test'
-//   export DATABASE_URL="$TEST_DATABASE_URL"
-//   psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/init.sql
+// Usa únicamente una base desechable local llamada reservorio_test.
+// Las credenciales de migración (superusuario) y aplicación (sin BYPASSRLS) son distintas.
+//   export DATABASE_URL='postgres://reservorio_test:pass@127.0.0.1:5432/reservorio_test'
+//   export TEST_DATABASE_URL='postgres://reservorio_app:pass@127.0.0.1:5432/reservorio_test'
+//   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE reservorio_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'pass';"
+//   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/init.sql
+//   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE reservorio_test TO reservorio_app; GRANT USAGE ON SCHEMA public TO reservorio_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO reservorio_app; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO reservorio_app;"
 //   export RUN_INTEGRATION=1
 //   pnpm test -- test/real-business.routes.test.js
 //
@@ -47,29 +50,41 @@ const BUSINESS_ID = 'negocio-it';
 const CUSTOMER_ID = 'cliente-it';
 
 async function resetDb() {
-  await db.query(
-    'TRUNCATE TABLE ratings, payments, notifications, bookings, reservations, services, customers, business_owners, businesses RESTART IDENTITY CASCADE'
-  );
+  await runWithRlsContext({ role: 'admin' }, async () => {
+    await db.query('DELETE FROM ratings');
+    await db.query('DELETE FROM payments');
+    await db.query('DELETE FROM notifications');
+    await db.query('DELETE FROM bookings');
+    await db.query('DELETE FROM idempotency_requests');
+    await db.query('DELETE FROM payment_webhook_events');
+    await db.query('DELETE FROM reservations');
+    await db.query('DELETE FROM services');
+    await db.query('DELETE FROM customers');
+    await db.query('DELETE FROM business_owners');
+    await db.query('DELETE FROM businesses');
+  });
 }
 
 async function seed() {
-  await db.query('INSERT INTO businesses (id, name, category, pin_hash) VALUES ($1, $2, $3, $4)', [
-    BUSINESS_ID,
-    'Negocio IT',
-    'Tecnología',
-    '$2a$10$sin-usar-en-tests',
-  ]);
-  await db.query('INSERT INTO customers (id, name, email, phone) VALUES ($1, $2, $3, $4)', [
-    CUSTOMER_ID,
-    'Cliente IT',
-    'cliente@it.test',
-    '600000000',
-  ]);
-  await db.query('INSERT INTO services (business_id, nombre, precio) VALUES ($1, $2, $3)', [
-    BUSINESS_ID,
-    'Corte',
-    30,
-  ]);
+  await runWithRlsContext({ role: 'admin' }, async () => {
+    await db.query('INSERT INTO businesses (id, name, category, pin_hash) VALUES ($1, $2, $3, $4)', [
+      BUSINESS_ID,
+      'Negocio IT',
+      'Tecnología',
+      '$2a$10$sin-usar-en-tests',
+    ]);
+    await db.query('INSERT INTO customers (id, name, email, phone) VALUES ($1, $2, $3, $4)', [
+      CUSTOMER_ID,
+      'Cliente IT',
+      'cliente@it.test',
+      '600000000',
+    ]);
+    await db.query('INSERT INTO services (business_id, nombre, precio) VALUES ($1, $2, $3)', [
+      BUSINESS_ID,
+      'Corte',
+      30,
+    ]);
+  });
 }
 
 const bookingPayload = {
@@ -115,6 +130,40 @@ maybeDescribe('Integración con PostgreSQL real', () => {
     expect(notifications.status).toBe(200);
     expect(notifications.body.data.length).toBe(1);
     expect(notifications.body.data[0].type).toBe('booking_created');
+  });
+
+  test('el rol de aplicación no omite RLS entre negocios o clientes', async () => {
+    const {
+      rows: [role],
+    } = await db.query('SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user');
+    expect(role).toEqual({ rolsuper: false, rolbypassrls: false });
+
+    const otherBusinessId = 'negocio-it-otro';
+    const otherCustomerId = 'cliente-it-otro';
+    await runWithRlsContext({ role: 'admin' }, async () => {
+      await db.query('INSERT INTO businesses (id, name, category, pin_hash) VALUES ($1, $2, $3, $4)', [
+        otherBusinessId,
+        'Otro negocio IT',
+        'Tecnología',
+        '$2a$10$sin-usar-en-tests',
+      ]);
+      await db.query('INSERT INTO customers (id, name, email, phone) VALUES ($1, $2, $3, $4)', [
+        otherCustomerId,
+        'Otro cliente IT',
+        'otro-cliente@it.test',
+        '600000001',
+      ]);
+    });
+
+    const businesses = await runWithRlsContext({ role: 'business-admin', businessId: BUSINESS_ID }, () =>
+      db.query('SELECT id FROM businesses WHERE id = ANY($1::text[]) ORDER BY id', [[BUSINESS_ID, otherBusinessId]])
+    );
+    expect(businesses.rows.map(row => row.id)).toEqual([BUSINESS_ID]);
+
+    const customers = await runWithRlsContext({ role: 'customer', customerId: CUSTOMER_ID }, () =>
+      db.query('SELECT id FROM customers WHERE id = ANY($1::text[]) ORDER BY id', [[CUSTOMER_ID, otherCustomerId]])
+    );
+    expect(customers.rows.map(row => row.id)).toEqual([CUSTOMER_ID]);
   });
 
   test('el índice único real rechaza una doble reserva en la misma franja (bug #2)', async () => {

@@ -15,6 +15,7 @@ const cache = require('./cache');
 const promClient = require('prom-client');
 const { runWithRlsContext } = require('./db-context');
 const { tooManyRequests } = require('./middleware/rate-limit');
+const { createMetricsAuth } = require('./middleware/metrics-auth');
 
 // ── Prometheus registry ──────────────────────────────────────────────────────
 const promRegistry = new promClient.Registry();
@@ -59,6 +60,10 @@ const businessesService = require('./services/businesses.service');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
+const metricsAuth = createMetricsAuth({
+  production: process.env.NODE_ENV === 'production',
+  token: process.env.METRICS_TOKEN,
+});
 const PORT = process.env.PORT || 3000;
 const appMetrics = {
   startTime: Date.now(),
@@ -93,6 +98,11 @@ function validateRuntimeConfig() {
 
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
       throw new Error('JWT_SECRET debe tener al menos 32 caracteres en producción');
+    }
+
+    const metricsToken = String(process.env.METRICS_TOKEN ?? '').trim();
+    if (metricsToken && Buffer.byteLength(metricsToken, 'utf8') < 32) {
+      throw new Error('METRICS_TOKEN debe tener al menos 32 bytes en producción');
     }
 
     const adminPin = String(process.env.ADMIN_PIN ?? '');
@@ -385,7 +395,7 @@ app.get('/health', async (_req, res) => {
   }
 });
 
-app.get('/metrics', async (req, res) => {
+app.get('/metrics', metricsAuth, async (req, res) => {
   // Prometheus exposition si el cliente lo pide (Grafana / Prometheus)
   const accept = String(req.headers.accept || '');
   const wantsProm = accept.includes('text/plain') || String(req.query.format || '').toLowerCase() === 'prometheus';

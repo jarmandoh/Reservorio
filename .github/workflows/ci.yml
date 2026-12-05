@@ -40,8 +40,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      DATABASE_URL: postgres://reservorio_test:reservorio_test_pass@localhost:5432/reservorio_test
-      TEST_DATABASE_URL: postgres://reservorio_test:reservorio_test_pass@localhost:5432/reservorio_test
+      DATABASE_URL: postgres://reservorio_app:reservorio_app_pass@localhost:5432/reservorio_test
+      MIGRATOR_DATABASE_URL: postgres://reservorio_test:reservorio_test_pass@localhost:5432/reservorio_test
+      TEST_DATABASE_URL: postgres://reservorio_app:reservorio_app_pass@localhost:5432/reservorio_test
       JWT_SECRET: ${{ secrets.JWT_SECRET || 'ci-test-secret-with-32-chars-min' }}
       ADMIN_PIN: '1234'
     steps:
@@ -51,6 +52,7 @@ jobs:
         run: |
           sudo systemctl start postgresql
           sudo -u postgres psql -c "CREATE ROLE reservorio_test LOGIN SUPERUSER PASSWORD 'reservorio_test_pass';"
+          sudo -u postgres psql -c "CREATE ROLE reservorio_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'reservorio_app_pass';"
           sudo -u postgres createdb --owner=reservorio_test reservorio_test
 
       - uses: pnpm/action-setup@v4
@@ -69,7 +71,12 @@ jobs:
 
       - name: Apply schema
         working-directory: backend
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/init.sql
+        run: psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/init.sql
+
+      - name: Grant application role access
+        working-directory: backend
+        run: |
+          psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE reservorio_test TO reservorio_app; GRANT USAGE ON SCHEMA public TO reservorio_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO reservorio_app; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO reservorio_app;"
 
       - name: Run tests (incl. integration with real PostgreSQL)
         working-directory: backend
@@ -142,7 +149,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      DATABASE_URL: postgres://reservorio_test:reservorio_test_pass@localhost:5432/reservorio_test
+      DATABASE_URL: postgres://reservorio_app:reservorio_app_pass@localhost:5432/reservorio_test
+      MIGRATOR_DATABASE_URL: postgres://reservorio_test:reservorio_test_pass@localhost:5432/reservorio_test
       JWT_SECRET: ${{ secrets.JWT_SECRET || 'e2e-test-secret-with-32-chars-min' }}
       ADMIN_PIN: '1234'
       PLAYWRIGHT_ADMIN_PIN: '1234'
@@ -156,6 +164,7 @@ jobs:
         run: |
           sudo systemctl start postgresql
           sudo -u postgres psql -c "CREATE ROLE reservorio_test LOGIN SUPERUSER PASSWORD 'reservorio_test_pass';"
+          sudo -u postgres psql -c "CREATE ROLE reservorio_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'reservorio_app_pass';"
           sudo -u postgres createdb --owner=reservorio_test reservorio_test
 
       - uses: pnpm/action-setup@v4
@@ -176,7 +185,12 @@ jobs:
 
       - name: Apply schema
         working-directory: backend
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/init.sql
+        run: psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -f db/init.sql
+
+      - name: Grant application role access
+        working-directory: backend
+        run: |
+          psql "$MIGRATOR_DATABASE_URL" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE reservorio_test TO reservorio_app; GRANT USAGE ON SCHEMA public TO reservorio_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO reservorio_app; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO reservorio_app;"
 
       - name: Install frontend dependencies
         working-directory: frontend
