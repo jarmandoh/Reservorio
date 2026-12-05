@@ -12,6 +12,7 @@ const express = require('express');
 const db = require('../src/db');
 const bookingsService = require('../src/services/bookings.service');
 const customersRoutes = require('../src/routes/customers.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const ORIGINAL_DB_URL = process.env.DATABASE_URL;
 
@@ -57,9 +58,7 @@ describe('customers — historial y recuerdo por email', () => {
       ],
     });
 
-    const res = await request(buildApp())
-      .get('/api/customers/email/ana@example.com')
-      .set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).get('/api/customers/email/ana@example.com').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(res.body.data.id).toBe('c1');
@@ -70,7 +69,7 @@ describe('customers — historial y recuerdo por email', () => {
 
     const res = await request(buildApp())
       .get('/api/customers/email/nobody@example.com')
-      .set('Authorization', `Bearer ${adminToken()}`);
+      .set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(404);
   });
@@ -111,7 +110,7 @@ describe('customers — historial y recuerdo por email', () => {
 
     const res = await request(buildApp())
       .get('/api/customers/c1/history')
-      .set('Authorization', `Bearer ${customerToken('c1')}`);
+      .set(sessionHeaders(customerToken('c1')));
 
     expect(res.status).toBe(200);
     expect(res.body.data.customer.id).toBe('c1');
@@ -127,7 +126,7 @@ describe('customers — historial y recuerdo por email', () => {
 
     const res = await request(buildApp())
       .get('/api/customers/desconocido/history')
-      .set('Authorization', `Bearer ${customerToken('desconocido')}`);
+      .set(sessionHeaders(customerToken('desconocido')));
 
     expect(res.status).toBe(404);
   });
@@ -141,7 +140,7 @@ describe('customers — historial y recuerdo por email', () => {
   test('GET /:id/history con token de otro cliente devuelve 403', async () => {
     const res = await request(buildApp())
       .get('/api/customers/otro/history')
-      .set('Authorization', `Bearer ${customerToken('c1')}`);
+      .set(sessionHeaders(customerToken('c1')));
 
     expect(res.status).toBe(403);
   });
@@ -155,7 +154,7 @@ describe('customers — historial y recuerdo por email', () => {
 
     const res = await request(buildApp())
       .get('/api/customers/me')
-      .set('Authorization', `Bearer ${customerToken('c1')}`);
+      .set(sessionHeaders(customerToken('c1')));
 
     expect(res.status).toBe(200);
     expect(res.body.data.id).toBe('c1');
@@ -187,7 +186,7 @@ describe('customers — historial y recuerdo por email', () => {
 
     const res = await request(buildApp())
       .get('/api/customers/cliente1/history')
-      .set('Authorization', `Bearer ${customerToken('cliente1')}`);
+      .set(sessionHeaders(customerToken('cliente1')));
 
     expect(res.status).toBe(200);
     expect(res.body.data.customer.name).toBe('Ana García');

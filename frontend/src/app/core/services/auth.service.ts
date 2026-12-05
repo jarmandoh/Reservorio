@@ -1,11 +1,11 @@
-import { Injectable, signal, computed, inject, effect } from '@angular/core';
-import { Observable, from, of, throwError } from 'rxjs';
+import { Injectable, signal, computed, inject } from '@angular/core';
+import { Observable, firstValueFrom, from, of, throwError } from 'rxjs';
 import { catchError, map, tap, switchMap } from 'rxjs/operators';
 import { ApiResponse, Customer } from '../models/reservation.model';
 import { Business } from '../models/business.model';
-import { OwnerAuthPayload } from '../models/owner.model';
+import { Owner, OwnerAuthPayload } from '../models/owner.model';
 import { SessionStore } from '../state/session.store';
-import { ApiService } from './api.service';
+import { ApiService, AuthContext, AuthSessionData } from './api.service';
 import { StorageService } from './storage.service';
 import { SupabaseAuthService } from './supabase-auth.service';
 
@@ -15,6 +15,8 @@ const ADMIN_JWT = 'reservorio_admin_jwt';
 const OWNER_JWT = 'reservorio_owner_jwt';
 const CUSTOMER_JWT = 'reservorio_customer_jwt';
 const BUSINESS_PREFIX = 'negocio_jwt_';
+const CONTEXTS_KEY = 'reservorio_session_contexts';
+const ACTIVE_CONTEXT_KEY = 'reservorio_active_context';
 const DEFAULT_PIN = '1234';
 
 @Injectable({ providedIn: 'root' })
@@ -27,27 +29,7 @@ export class AuthService {
   private _tokenVersion = signal(0);
 
   constructor() {
-    // Mantiene sincronizado el Bearer que usa HttpClient con los refresh automáticos
-    // de Supabase Auth (incluidos cambios de sesión en otras pestañas).
-    effect(() => {
-      if (!this.supabase.initialized()) return;
-
-      const refreshedToken = this.supabase.accessToken();
-      const admin = this.storage.getItem(ADMIN_JWT);
-      const owner = this.storage.getItem(OWNER_JWT);
-      const customer = this.storage.getItem(CUSTOMER_JWT, 'local');
-
-      if (!refreshedToken) {
-        if (admin && this.isSupabaseToken(admin)) this.clearAdminToken();
-        if (owner && this.isSupabaseToken(owner)) this.clearOwnerToken();
-        if (customer && this.isSupabaseToken(customer)) this.clearCustomerToken();
-        return;
-      }
-
-      if (admin && this.isSupabaseToken(admin)) this.setAdminToken(refreshedToken);
-      else if (owner && this.isSupabaseToken(owner)) this.setOwnerToken(refreshedToken);
-      else if (customer && this.isSupabaseToken(customer)) this.setCustomerToken(refreshedToken);
-    });
+    this.purgeInvalidTokens();
   }
 
   readonly isUnlocked = computed(() => this._unlocked());
@@ -70,27 +52,31 @@ export class AuthService {
   }
 
   logout(): void {
+    this.api.logoutSession().subscribe();
     void this.supabase.signOut();
     this.clearAllAuthTokens();
     this.storage.removeItem(SESSION_KEY);
     this._unlocked.set(false);
   }
 
-  /** Cierra todas las sesiones JWT (admin, owner, customer, business) y resetea el store. */
+  /** Elimina del navegador los contextos locales y resetea el store. */
   clearAllAuthTokens(): void {
     this.storage.removeItem(ADMIN_JWT);
     this.storage.removeItem(OWNER_JWT);
     this.storage.removeItem(CUSTOMER_JWT, 'local');
     this.clearAllBusinessTokens();
+    this.storage.removeItem(CONTEXTS_KEY, 'local');
+    this.storage.removeItem(ACTIVE_CONTEXT_KEY, 'local');
     this._unlocked.set(false);
     this.sessionStore.reset();
+    this._tokenVersion.update(version => version + 1);
   }
 
   hasActiveSession(): boolean {
-    return this.isUnlocked() || this.hasAnyValidToken();
+    return this.isUnlocked() || this.hasStoredContexts();
   }
 
-  /** Elimina todos los tokens de negocio (`negocio_jwt_*`) expirados o no. */
+  /** Elimina todos los contextos de negocio almacenados localmente. */
   clearAllBusinessTokens(): void {
     try {
       const toRemove: string[] = [];
@@ -105,24 +91,23 @@ export class AuthService {
   }
 
   /**
-   * Recorre todos los tokens almacenados y elimina los inválidos o expirados.
-   * Cierra la sesión correspondiente a cada token expirado.
-   * Retorna la lista de claves purgadas (útil para debug/tests).
+   * Retira credenciales Bearer guardadas por la versión anterior del cliente.
+   * Los únicos valores conservados son identificadores de contexto no secretos.
    */
   purgeInvalidTokens(): string[] {
     const purged: string[] = [];
 
-    const check = (key: string, storage: 'local' | 'session', clearer: () => void) => {
-      const token = this.storage.getItem(key, storage);
-      if (token && !this.isTokenValid(token)) {
-        clearer();
+    const check = (key: string, expected: string, storage: 'local' | 'session') => {
+      const value = this.storage.getItem(key, storage);
+      if (value && value !== expected) {
+        this.storage.removeItem(key, storage);
         purged.push(key);
       }
     };
 
-    check(ADMIN_JWT, 'session', () => this.clearAdminToken());
-    check(OWNER_JWT, 'session', () => this.clearOwnerToken());
-    check(CUSTOMER_JWT, 'local', () => this.clearCustomerToken());
+    check(ADMIN_JWT, 'admin', 'session');
+    check(OWNER_JWT, 'owner', 'session');
+    check(CUSTOMER_JWT, 'customer', 'local');
 
     try {
       const keys: string[] = [];
@@ -131,8 +116,8 @@ export class AuthService {
         if (k?.startsWith(BUSINESS_PREFIX)) keys.push(k!);
       }
       keys.forEach(k => {
-        const token = this.storage.getItem(k);
-        if (token && !this.isTokenValid(token)) {
+        const businessId = k.slice(BUSINESS_PREFIX.length);
+        if (this.storage.getItem(k) !== `business:${businessId}`) {
           this.storage.removeItem(k);
           purged.push(k);
         }
@@ -144,6 +129,133 @@ export class AuthService {
     return purged;
   }
 
+  getActiveContextKey(): string | null {
+    const active = this.storage.getItem(ACTIVE_CONTEXT_KEY, 'local');
+    if (active && this.hasContextKey(active)) return active;
+    return (
+      this.storage.getItem(ADMIN_JWT) ||
+      this.storage.getItem(OWNER_JWT) ||
+      this.storage.getItem(CUSTOMER_JWT, 'local') ||
+      this.getStoredBusinessContext()
+    );
+  }
+
+  hasStoredContexts(): boolean {
+    return Boolean(
+      this.storage.getItem(ADMIN_JWT) ||
+      this.storage.getItem(OWNER_JWT) ||
+      this.storage.getItem(CUSTOMER_JWT, 'local') ||
+      this.getStoredBusinessContext()
+    );
+  }
+
+  clearContext(contextKey: string): void {
+    if (contextKey === 'admin') this.clearAdminToken();
+    else if (contextKey === 'owner') this.clearOwnerToken();
+    else if (contextKey === 'customer') this.clearCustomerToken();
+    else if (contextKey.startsWith('business:')) this.clearBusinessToken(contextKey.slice('business:'.length));
+  }
+
+  private rememberSession(data: AuthSessionData): void {
+    this.rememberContexts(data.contexts, data.context.contextKey);
+  }
+
+  private rememberContexts(contexts: AuthContext[], activeContextKey: string): void {
+    this.storage.setItem(CONTEXTS_KEY, JSON.stringify(contexts), 'local');
+    this.storage.removeItem(ADMIN_JWT);
+    this.storage.removeItem(OWNER_JWT);
+    this.storage.removeItem(CUSTOMER_JWT, 'local');
+    this.clearAllBusinessTokens();
+
+    for (const context of contexts) {
+      if (context.role === 'admin') this.storage.setItem(ADMIN_JWT, context.contextKey);
+      else if (context.role === 'owner') this.storage.setItem(OWNER_JWT, context.contextKey);
+      else if (context.role === 'customer') this.storage.setItem(CUSTOMER_JWT, context.contextKey, 'local');
+      else if (context.businessId) {
+        this.storage.setItem(`${BUSINESS_PREFIX}${context.businessId}`, context.contextKey);
+      }
+    }
+
+    const activeContext = contexts.some(context => context.contextKey === activeContextKey)
+      ? activeContextKey
+      : contexts[0]?.contextKey;
+    if (activeContext) this.storage.setItem(ACTIVE_CONTEXT_KEY, activeContext, 'local');
+    else this.storage.removeItem(ACTIVE_CONTEXT_KEY, 'local');
+    this.sessionStore.setAdminAuthenticated(contexts.some(context => context.role === 'admin'));
+    this.sessionStore.setOwnerAuthenticated(contexts.some(context => context.role === 'owner'));
+    this.sessionStore.setAuthenticated(contexts.length > 0);
+    this._tokenVersion.update(version => version + 1);
+  }
+
+  private storeContext(context: AuthContext): void {
+    const contexts = this.getStoredContexts().filter(item => item.contextKey !== context.contextKey);
+    this.rememberContexts([...contexts, context], context.contextKey);
+  }
+
+  private removeContext(contextKey: string): void {
+    const contexts = this.getStoredContexts().filter(context => context.contextKey !== contextKey);
+    this.storage.setItem(CONTEXTS_KEY, JSON.stringify(contexts), 'local');
+    if (contextKey === 'admin') this.storage.removeItem(ADMIN_JWT);
+    else if (contextKey === 'owner') this.storage.removeItem(OWNER_JWT);
+    else if (contextKey === 'customer') this.storage.removeItem(CUSTOMER_JWT, 'local');
+    else if (contextKey.startsWith('business:')) {
+      this.storage.removeItem(`${BUSINESS_PREFIX}${contextKey.slice('business:'.length)}`);
+    }
+
+    if (this.storage.getItem(ACTIVE_CONTEXT_KEY, 'local') === contextKey) {
+      this.storage.removeItem(ACTIVE_CONTEXT_KEY, 'local');
+    }
+    this.sessionStore.setAdminAuthenticated(contexts.some(context => context.role === 'admin'));
+    this.sessionStore.setOwnerAuthenticated(contexts.some(context => context.role === 'owner'));
+    this.sessionStore.setAuthenticated(contexts.length > 0);
+    this._tokenVersion.update(version => version + 1);
+  }
+
+  private getStoredContexts(): AuthContext[] {
+    const stored = this.storage.getItem(CONTEXTS_KEY, 'local');
+    if (!stored) return [];
+    try {
+      const contexts: unknown = JSON.parse(stored);
+      return Array.isArray(contexts)
+        ? contexts.filter(
+            (context): context is AuthContext =>
+              !!context &&
+              typeof context === 'object' &&
+              typeof (context as AuthContext).contextKey === 'string' &&
+              typeof (context as AuthContext).role === 'string'
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private hasContextKey(contextKey: string): boolean {
+    return (
+      this.getStoredContexts().some(context => context.contextKey === contextKey) ||
+      this.storage.getItem(ADMIN_JWT) === contextKey ||
+      this.storage.getItem(OWNER_JWT) === contextKey ||
+      this.storage.getItem(CUSTOMER_JWT, 'local') === contextKey ||
+      (contextKey.startsWith('business:') &&
+        this.storage.getItem(`${BUSINESS_PREFIX}${contextKey.slice('business:'.length)}`) === contextKey)
+    );
+  }
+
+  private getStoredBusinessContext(): string | null {
+    try {
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key?.startsWith(BUSINESS_PREFIX)) {
+          const value = this.storage.getItem(key);
+          if (value) return value;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   changePin(current: string, next: string): boolean {
     if (current !== this.storedPin) return false;
     if (!/^\d{4}$/.test(next)) return false;
@@ -153,10 +265,10 @@ export class AuthService {
 
   // ── Auth flows ───────────────────────────────────────────────────────
 
-  loginAdmin(pin: string): Observable<ApiResponse<{ token: string }>> {
+  loginAdmin(pin: string): Observable<ApiResponse<AuthSessionData>> {
     return this.api.loginAdmin(pin).pipe(
       tap(res => {
-        if (res.data?.token) this.setAdminToken(res.data.token);
+        if (res.data?.context) this.rememberSession(res.data);
       }),
       catchError(err => {
         this.clearAdminToken();
@@ -165,10 +277,10 @@ export class AuthService {
     );
   }
 
-  loginBusiness(businessId: string, pin: string): Observable<ApiResponse<{ token: string; business: Business }>> {
+  loginBusiness(businessId: string, pin: string): Observable<ApiResponse<AuthSessionData & { business: Business }>> {
     return this.api.loginBusiness(businessId, pin).pipe(
       tap(res => {
-        if (res.data?.token) this.setBusinessToken(businessId, res.data.token);
+        if (res.data?.context) this.rememberSession(res.data);
       }),
       catchError(err => {
         this.clearBusinessToken(businessId);
@@ -181,14 +293,14 @@ export class AuthService {
     return from(this.supabase.getSession()).pipe(
       switchMap(({ data, error }) => {
         if (error || !data.session?.access_token) return throwError(() => error ?? new Error('No hay sesión activa'));
-        return this.api.getAuthMe(data.session.access_token).pipe(
+        return this.api.exchangeSupabaseSession(data.session.access_token).pipe(
           map(response => {
-            const role = response.data?.role;
-            if (role === 'admin') this.setAdminToken(data.session!.access_token);
-            else if (role === 'owner') this.setOwnerToken(data.session!.access_token);
-            else if (role === 'customer') this.setCustomerToken(data.session!.access_token);
-            else throw new Error('Tu cuenta no tiene un rol habilitado');
-            return role;
+            const session = response.data;
+            if (!session) throw new Error('No se pudo crear una sesión de Reservorio');
+            this.rememberSession(session);
+            const role = session.context.role;
+            if (role === 'admin' || role === 'owner' || role === 'customer') return role;
+            throw new Error('Tu cuenta no tiene un rol habilitado');
           })
         );
       })
@@ -227,15 +339,13 @@ export class AuthService {
       switchMap(({ data, error }) => {
         if (error || !data.session?.access_token)
           return throwError(() => error ?? new Error('No se pudo verificar el código'));
-        const token = data.session.access_token;
-        return this.api.getAuthMe(token).pipe(
+        return this.api.exchangeSupabaseSession(data.session.access_token, role).pipe(
           map(response => {
-            if (response.data?.role !== role)
+            const session = response.data;
+            if (!session || session.context.role !== role)
               throw new Error('Esta cuenta no tiene permisos para este tipo de acceso.');
-            if (role === 'owner') this.setOwnerToken(token);
-            else if (role === 'admin') this.setAdminToken(token);
-            else this.setCustomerToken(token);
-            return token;
+            this.rememberSession(session);
+            return session.context.contextKey;
           })
         );
       })
@@ -258,25 +368,28 @@ export class AuthService {
           );
         }
         if (error || !data.session?.access_token) return throwError(() => error ?? new Error('Credenciales inválidas'));
-        const token = data.session.access_token;
-        return this.api.getAuthMe(token).pipe(
+        return this.api.exchangeSupabaseSession(data.session.access_token, role).pipe(
           map(response => {
-            if (response.data?.role !== role)
+            const session = response.data;
+            if (!session || session.context.role !== role)
               throw new Error('Esta cuenta no tiene permisos para este tipo de acceso.');
-            if (role === 'owner') this.setOwnerToken(token);
-            else if (role === 'admin') this.setAdminToken(token);
-            else this.setCustomerToken(token);
-            return token;
+            this.rememberSession(session);
+            return session.context.contextKey;
           })
         );
       })
     );
   }
 
-  loginOwner(email: string, password: string): Observable<ApiResponse<{ token: string }>> {
+  loginOwner(email: string, password: string): Observable<ApiResponse<AuthSessionData & { owner?: Owner }>> {
     if (this.supabase.enabled) {
       return this.loginWithPassword(email, password, 'owner').pipe(
-        map(token => ({ ok: true, status: 200, data: { token } })),
+        map(() => {
+          const contexts = this.getStoredContexts();
+          const context = contexts.find(item => item.role === 'owner');
+          if (!context) throw new Error('No se pudo recuperar el contexto de propietario');
+          return { ok: true, status: 200, data: { context, contexts } };
+        }),
         catchError(err => {
           this.clearOwnerToken();
           return throwError(() => err);
@@ -286,7 +399,7 @@ export class AuthService {
 
     return this.api.loginOwner(email, password).pipe(
       tap(res => {
-        if (res.data?.token) this.setOwnerToken(res.data.token);
+        if (res.data?.context) this.rememberSession(res.data);
       }),
       catchError(err => {
         this.clearOwnerToken();
@@ -297,11 +410,15 @@ export class AuthService {
 
   registerOwner(
     payload: OwnerAuthPayload
-  ): Observable<ApiResponse<{ token?: string; confirmationRequired?: boolean }>> {
+  ): Observable<
+    ApiResponse<{ context?: AuthContext; contexts?: AuthContext[]; owner?: Owner; confirmationRequired?: boolean }>
+  > {
     if (!this.supabase.enabled) {
       return this.api.registerOwner(payload).pipe(
         tap(res => {
-          if (res.data?.token) this.setOwnerToken(res.data.token);
+          if (res.data?.context && res.data.contexts) {
+            this.rememberSession({ context: res.data.context, contexts: res.data.contexts });
+          }
         }),
         catchError(err => {
           this.clearOwnerToken();
@@ -312,22 +429,27 @@ export class AuthService {
     return this.api.registerOwner(payload).pipe(
       map(() => payload),
       // Primero se crea el registro interno; después Supabase crea la identidad verificada.
-      // El JWT legacy de respuesta nunca se guarda cuando Supabase está habilitado.
-      switchMap(owner => from(this.supabase.signUp(owner.email, owner.password, owner.name))),
-      map(({ data, error }) => {
-        if (error) throw error;
-        return {
-          ok: true,
-          status: 201,
-          data: {
-            token: data.session?.access_token,
-            confirmationRequired: !data.session,
-          },
-        };
-      }),
-      tap(res => {
-        if (res.data?.token) this.setOwnerToken(res.data.token);
-      }),
+      switchMap(owner =>
+        from(this.supabase.signUp(owner.email, owner.password, owner.name)).pipe(
+          switchMap(({ data, error }) => {
+            if (error) return throwError(() => error);
+            if (!data.session?.access_token) {
+              return of({
+                ok: true,
+                status: 201,
+                data: { confirmationRequired: true },
+              });
+            }
+            return this.api.exchangeSupabaseSession(data.session.access_token, 'owner').pipe(
+              map(session => {
+                if (!session.data) throw new Error('No se pudo crear una sesión de Reservorio');
+                this.rememberSession(session.data);
+                return { ok: true, status: 201, data: { ...session.data, confirmationRequired: false } };
+              })
+            );
+          })
+        )
+      ),
       catchError(err => {
         this.clearOwnerToken();
         return throwError(() => err);
@@ -339,18 +461,20 @@ export class AuthService {
     email: string,
     password: string,
     name: string
-  ): Observable<ApiResponse<{ token?: string; confirmationRequired?: boolean }>> {
+  ): Observable<ApiResponse<{ context?: AuthContext; contexts?: AuthContext[]; confirmationRequired?: boolean }>> {
     return from(this.supabase.signUp(email, password, name)).pipe(
-      map(({ data, error }) => {
-        if (error) throw error;
-        return {
-          ok: true,
-          status: 201,
-          data: { token: data.session?.access_token, confirmationRequired: !data.session },
-        };
-      }),
-      tap(res => {
-        if (res.data?.token) this.setCustomerToken(res.data.token);
+      switchMap(({ data, error }) => {
+        if (error) return throwError(() => error);
+        if (!data.session?.access_token) {
+          return of({ ok: true, status: 201, data: { confirmationRequired: true } });
+        }
+        return this.api.exchangeSupabaseSession(data.session.access_token, 'customer').pipe(
+          map(session => {
+            if (!session.data) throw new Error('No se pudo crear una sesión de Reservorio');
+            this.rememberSession(session.data);
+            return { ok: true, status: 201, data: { ...session.data, confirmationRequired: false } };
+          })
+        );
       })
     );
   }
@@ -402,10 +526,18 @@ export class AuthService {
     return this.api.requestCustomerOtp(email);
   }
 
-  loginCustomerWithOtp(email: string, code: string): Observable<ApiResponse<{ token: string; customer?: Customer }>> {
+  loginCustomerWithOtp(
+    email: string,
+    code: string
+  ): Observable<ApiResponse<AuthSessionData & { customer?: Customer }>> {
     if (this.supabase.enabled) {
       return this.verifyEmailOtp(email, code, 'customer').pipe(
-        map(token => ({ ok: true, status: 200, data: { token } })),
+        map(() => {
+          const contexts = this.getStoredContexts();
+          const context = contexts.find(item => item.role === 'customer');
+          if (!context) throw new Error('No se pudo recuperar el contexto de cliente');
+          return { ok: true, status: 200, data: { context, contexts } };
+        }),
         catchError(err => {
           this.clearCustomerToken();
           return throwError(() => err);
@@ -414,7 +546,7 @@ export class AuthService {
     }
     return this.api.verifyCustomerOtp(email, code).pipe(
       tap(res => {
-        if (res.data?.token) this.setCustomerToken(res.data.token);
+        if (res.data?.context) this.rememberSession(res.data);
       }),
       catchError(err => {
         this.clearCustomerToken();
@@ -440,19 +572,24 @@ export class AuthService {
     return this.api.requestCustomerMagicLink(email);
   }
 
-  redeemCustomerMagicLink(token: string): Observable<ApiResponse<{ token: string; customer?: Customer }>> {
+  redeemCustomerMagicLink(token: string): Observable<ApiResponse<AuthSessionData & { customer?: Customer }>> {
     if (this.supabase.enabled) {
       return from(this.supabase.getSession()).pipe(
-        map(({ data, error }) => {
+        switchMap(({ data, error }) => {
           if (error || !data.session?.access_token) throw error ?? new Error('El enlace no pudo validarse');
-          this.setCustomerToken(data.session.access_token);
-          return { ok: true, status: 200, data: { token: data.session.access_token } };
+          return this.api.exchangeSupabaseSession(data.session.access_token, 'customer').pipe(
+            map(session => {
+              if (!session.data) throw new Error('No se pudo crear una sesión de Reservorio');
+              this.rememberSession(session.data);
+              return session;
+            })
+          );
         })
       );
     }
     return this.api.verifyCustomerMagicLink(token).pipe(
       tap(res => {
-        if (res.data?.token) this.setCustomerToken(res.data.token);
+        if (res.data?.context) this.rememberSession(res.data);
       }),
       catchError(err => {
         this.clearCustomerToken();
@@ -461,117 +598,87 @@ export class AuthService {
     );
   }
 
-  // ── Admin JWT ─────────────────────────────────────────────────────────
+  // ── Context references (not credentials) ──────────────────────────────
 
   getAdminToken(): string | null {
-    const token = this.storage.getItem(ADMIN_JWT);
-    if (!token) return null;
-    if (!this.isTokenValid(token)) {
-      this.clearAdminToken();
-      return null;
-    }
-    return token;
+    return this.storage.getItem(ADMIN_JWT) === 'admin' ? 'admin' : null;
   }
 
-  setAdminToken(token: string): void {
-    this.storage.setItem(ADMIN_JWT, token);
+  setAdminToken(_credential: string): void {
+    this.storeContext({ contextKey: 'admin', role: 'admin' });
     this.sessionStore.setAdminAuthenticated(true);
-    this.sessionStore.setAuthenticated(true);
-    this._tokenVersion.update(v => v + 1);
   }
 
   clearAdminToken(): void {
-    this.storage.removeItem(ADMIN_JWT);
+    this.removeContext('admin');
     this.storage.removeItem(SESSION_KEY);
     this._unlocked.set(false);
     this.sessionStore.setAdminAuthenticated(false);
-    this._tokenVersion.update(v => v + 1);
-    // Si no queda ningún otro token (incluyendo business), resetea autenticación general
-    if (!this.hasAnyValidToken()) {
+    if (!this.hasStoredContexts()) {
       this.sessionStore.setAuthenticated(false);
     }
   }
 
   getOwnerToken(): string | null {
-    const token = this.storage.getItem(OWNER_JWT);
-    if (!token) return null;
-    if (!this.isTokenValid(token)) {
-      this.clearOwnerToken();
-      return null;
-    }
-    return token;
+    return this.storage.getItem(OWNER_JWT) === 'owner' ? 'owner' : null;
   }
 
-  setOwnerToken(token: string): void {
-    this.storage.setItem(OWNER_JWT, token);
+  setOwnerToken(_credential: string): void {
+    this.storeContext({ contextKey: 'owner', role: 'owner' });
     this.sessionStore.setOwnerAuthenticated(true);
-    this.sessionStore.setAuthenticated(true);
-    this._tokenVersion.update(v => v + 1);
   }
 
   clearOwnerToken(): void {
-    this.storage.removeItem(OWNER_JWT);
+    this.removeContext('owner');
     this.sessionStore.setOwnerAuthenticated(false);
-    this._tokenVersion.update(v => v + 1);
-    if (!this.hasAnyValidToken()) {
+    if (!this.hasStoredContexts()) {
       this.sessionStore.setAuthenticated(false);
     }
   }
 
   getOwnerPayload(): { ownerId?: string; role?: string; [key: string]: unknown } | null {
-    return this.decodeToken(this.getOwnerToken());
+    if (!this.getOwnerToken()) return null;
+    const context = this.getStoredContexts().find(item => item.contextKey === 'owner');
+    return context ? { ...context } : { role: 'owner' };
   }
 
-  // ── Customer JWT (panel de cliente, persistente) ──────────────────────
+  // ── Customer context ──────────────────────────────────────────────────
 
   getCustomerToken(): string | null {
-    const token = this.storage.getItem(CUSTOMER_JWT, 'local');
-    if (!token) return null;
-    if (!this.isTokenValid(token)) {
-      this.clearCustomerToken();
-      return null;
-    }
-    return token;
+    return this.storage.getItem(CUSTOMER_JWT, 'local') === 'customer' ? 'customer' : null;
   }
 
-  setCustomerToken(token: string): void {
-    this.storage.setItem(CUSTOMER_JWT, token, 'local');
-    this.sessionStore.setAuthenticated(true);
-    this._tokenVersion.update(v => v + 1);
+  setCustomerToken(_credential: string): void {
+    this.storeContext({ contextKey: 'customer', role: 'customer' });
   }
 
   clearCustomerToken(): void {
-    this.storage.removeItem(CUSTOMER_JWT, 'local');
-    this._tokenVersion.update(v => v + 1);
-    if (!this.hasAnyValidToken()) {
+    this.removeContext('customer');
+    if (!this.hasStoredContexts()) {
       this.sessionStore.setAuthenticated(false);
     }
   }
 
   getCustomerPayload(): { customerId?: string; role?: string; [key: string]: unknown } | null {
-    return this.decodeToken(this.getCustomerToken());
+    if (!this.getCustomerToken()) return null;
+    const context = this.getStoredContexts().find(item => item.contextKey === 'customer');
+    return context ? { ...context } : { role: 'customer' };
   }
 
-  // ── Business JWT ──────────────────────────────────────────────────────
+  // ── Business context ──────────────────────────────────────────────────
 
   getBusinessToken(businessId: string): string | null {
-    const token = this.storage.getItem(`${BUSINESS_PREFIX}${businessId}`);
-    if (!token) return null;
-    if (!this.isTokenValid(token)) {
-      this.clearBusinessToken(businessId);
-      return null;
-    }
-    return token;
+    const contextKey = `business:${businessId}`;
+    return this.storage.getItem(`${BUSINESS_PREFIX}${businessId}`) === contextKey ? contextKey : null;
   }
 
-  setBusinessToken(businessId: string, token: string): void {
-    this.storage.setItem(`${BUSINESS_PREFIX}${businessId}`, token);
-    this.sessionStore.setAuthenticated(true);
+  setBusinessToken(businessId: string, _credential: string): void {
+    this.storeContext({ contextKey: `business:${businessId}`, role: 'business-admin', businessId });
   }
 
   clearBusinessToken(businessId: string): void {
-    this.storage.removeItem(`${BUSINESS_PREFIX}${businessId}`);
-    if (!this.hasAnyValidToken()) {
+    this.removeContext(`business:${businessId}`);
+    if (!this.hasStoredContexts()) {
       this.sessionStore.setAuthenticated(false);
     }
   }
@@ -580,156 +687,33 @@ export class AuthService {
     return !!this.getBusinessToken(businessId);
   }
 
-  // ── JWT helpers ───────────────────────────────────────────────────────
+  // ── Session lifecycle ─────────────────────────────────────────────────
 
-  /**
-   * Renueva la sesión activa (admin, owner o customer) vía POST /auth/refresh.
-   * El backend solo reemite si el token expiró dentro de la ventana de gracia,
-   * por lo que una sesión activa nunca se corta mientras se use la app.
-   * Si el refresh falla con 401 (token inválido o gracia expirada), cierra la sesión.
-   */
   refreshSession(): Observable<void> {
-    const admin = this.storage.getItem(ADMIN_JWT);
-    const owner = this.storage.getItem(OWNER_JWT);
-    const customer = this.storage.getItem(CUSTOMER_JWT, 'local');
-    const activeSupabaseToken = admin || owner || customer;
+    const contextKey = this.getActiveContextKey();
+    if (!contextKey) return of(undefined);
 
-    // Evita la petición a /auth/me si el token ya expiró localmente (evita 401 innecesario)
-    if (activeSupabaseToken && this.isSupabaseToken(activeSupabaseToken)) {
-      const payload = this.decodeToken(activeSupabaseToken);
-      const exp = typeof payload?.['exp'] === 'number' ? payload['exp'] : null;
-      if (exp && exp * 1000 < Date.now()) {
-        this.clearAdminToken();
-        this.clearOwnerToken();
-        this.clearCustomerToken();
-        return of(undefined);
-      }
-    }
-
-    // Supabase renueva sus propios refresh tokens; el token nuevo debe copiarse
-    // al almacén por rol que usa el interceptor de la API de Reservorio.
-    if (activeSupabaseToken && this.isSupabaseToken(activeSupabaseToken)) {
-      return from(this.supabase.getSession()).pipe(
-        switchMap(({ data, error }) => {
-          if (error || !data.session?.access_token)
-            return throwError(() => error ?? new Error('Sesión Supabase expirada'));
-          const token = data.session.access_token;
-          return this.api.getAuthMe(token).pipe(
-            map(response => {
-              const role = response.data?.role;
-              if (role === 'admin') this.setAdminToken(token);
-              else if (role === 'owner') this.setOwnerToken(token);
-              else if (role === 'customer') this.setCustomerToken(token);
-              else throw new Error('Rol de sesión no reconocido');
-              return undefined;
-            })
-          );
-        }),
-        catchError(() => {
-          this.clearAdminToken();
-          this.clearOwnerToken();
-          this.clearCustomerToken();
-          return of(undefined);
+    if (typeof navigator !== 'undefined' && navigator.locks) {
+      return from(
+        navigator.locks.request('reservorio-session-refresh', async () => {
+          await firstValueFrom(this.rotateSession(contextKey));
         })
       );
     }
 
-    let target: { token: string; apply: (t: string) => void; clear: () => void } | null = null;
-    if (admin) {
-      target = { token: admin, apply: t => this.setAdminToken(t), clear: () => this.clearAdminToken() };
-    } else if (owner) {
-      target = { token: owner, apply: t => this.setOwnerToken(t), clear: () => this.clearOwnerToken() };
-    } else if (customer) {
-      target = { token: customer, apply: t => this.setCustomerToken(t), clear: () => this.clearCustomerToken() };
-    }
+    return this.rotateSession(contextKey);
+  }
 
-    if (!target) return of(undefined);
-
-    // Si el token ya es inválido localmente, cierra sesión sin llamar al backend
-    if (!this.isTokenValid(target.token)) {
-      const isWithinGrace = this.isWithinGracePeriod(target.token);
-      if (!isWithinGrace) {
-        target.clear();
-        return of(undefined);
-      }
-      // Dentro de gracia: intenta refresh aun expirado
-    }
-
-    return this.api.refreshToken(target.token).pipe(
+  private rotateSession(contextKey: string): Observable<void> {
+    return this.api.refreshToken(contextKey).pipe(
       tap(res => {
-        if (res.data?.token) target!.apply(res.data.token);
+        if (res.data?.contexts) this.rememberContexts(res.data.contexts, contextKey);
       }),
       map(() => undefined),
       catchError(err => {
-        // Error 401 del refresh implica sesión irreparable -> cerrar sesión
-        const msg = err instanceof Error ? err.message : String(err);
-        const isUnauthorized =
-          msg.toLowerCase().includes('token') ||
-          msg.toLowerCase().includes('sesión') ||
-          msg.toLowerCase().includes('expirada');
-        if (isUnauthorized) {
-          target!.clear();
-        }
-        return of(undefined);
+        if (err?.status === 401) this.clearContext(contextKey);
+        return err?.status === 401 ? of(undefined) : throwError(() => err);
       })
     );
-  }
-
-  private isSupabaseToken(token: string): boolean {
-    const payload = this.decodeToken(token);
-    return typeof payload?.['iss'] === 'string' && String(payload['iss']).includes('.supabase.co/auth/v1');
-  }
-
-  decodeToken(token: string | null): { [key: string]: unknown } | null {
-    if (!token) return null;
-    try {
-      const parts = token.split('.');
-      if (parts.length !== 3) return null;
-      const payload = parts[1];
-      // Maneja base64url y padding
-      const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-      const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-      return JSON.parse(atob(padded));
-    } catch {
-      return null;
-    }
-  }
-
-  isTokenValid(token: string | null): boolean {
-    if (!token) return false;
-    try {
-      const payload = this.decodeToken(token);
-      if (!payload || typeof payload['exp'] !== 'number') return false;
-      return payload['exp'] * 1000 > Date.now();
-    } catch {
-      return false;
-    }
-  }
-
-  /** Verifica si el token expirado aún está dentro de la ventana de gracia para refresh. */
-  private isWithinGracePeriod(token: string | null): boolean {
-    const payload = this.decodeToken(token);
-    if (!payload || typeof payload['exp'] !== 'number') return false;
-    const expMs = payload['exp'] * 1000;
-    const graceMs = 6 * 60 * 60 * 1000; // 6h por defecto, igual que backend
-    return Date.now() <= expMs + graceMs;
-  }
-
-  private hasAnyValidToken(): boolean {
-    if (this.isTokenValid(this.storage.getItem(ADMIN_JWT))) return true;
-    if (this.isTokenValid(this.storage.getItem(OWNER_JWT))) return true;
-    if (this.isTokenValid(this.storage.getItem(CUSTOMER_JWT, 'local'))) return true;
-    try {
-      for (let i = 0; i < sessionStorage.length; i++) {
-        const k = sessionStorage.key(i);
-        if (k?.startsWith(BUSINESS_PREFIX)) {
-          const t = this.storage.getItem(k!);
-          if (this.isTokenValid(t)) return true;
-        }
-      }
-    } catch {
-      // storage no disponible
-    }
-    return false;
   }
 }

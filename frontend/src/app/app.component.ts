@@ -109,9 +109,9 @@ export class AppComponent implements OnInit {
         if (purged.length) this.checkProactiveSessionExpiry();
       });
 
-    // Renovación de sesión: defer para no bloquear LCP; usa requestIdleCallback si disponible
+    // Rota la sesión antes de que caduque la cookie de acceso.
     const scheduleRefresh = () => {
-      timer(5_000, 60 * 60 * 1000)
+      timer(5_000, 10 * 60 * 1000)
         .pipe(
           switchMap(() => this.auth.refreshSession()),
           takeUntilDestroyed(this.destroyRef)

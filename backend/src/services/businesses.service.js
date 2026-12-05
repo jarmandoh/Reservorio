@@ -1,7 +1,6 @@
 'use strict';
 
 const bcrypt = require('bcryptjs');
-const { sign } = require('../middleware/jwt');
 const { clean } = require('../middleware/sanitize');
 const { syncInBackground } = require('./syncService');
 const { createNotification } = require('./notifications.service');
@@ -226,8 +225,14 @@ async function authenticateBusiness(businessId, pin) {
     return { ok: false, status: 401, message: 'PIN incorrecto' };
   }
 
-  const token = sign({ businessId: negocio.id, role: 'business-admin' });
-  return { ok: true, status: 200, data: { token, business: safenegocio(negocio) } };
+  return {
+    ok: true,
+    status: 200,
+    data: {
+      session: { businessId: negocio.id, role: 'business-admin' },
+      business: safenegocio(negocio),
+    },
+  };
 }
 
 async function createBusiness(payload, ownerId = null) {

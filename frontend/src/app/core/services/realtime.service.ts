@@ -32,7 +32,8 @@ export class RealtimeService {
         controller = new AbortController();
         try {
           const response = await fetch(url.toString(), {
-            headers: { Authorization: `Bearer ${token}`, Accept: 'text/event-stream' },
+            credentials: 'include',
+            headers: { 'X-Auth-Context': token, Accept: 'text/event-stream' },
             signal: controller.signal,
           });
           if (!response.ok || !response.body) {

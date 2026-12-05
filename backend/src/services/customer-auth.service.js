@@ -13,7 +13,6 @@
 
 const crypto = require('crypto');
 const { randomUUID } = require('crypto');
-const { sign } = require('../middleware/jwt');
 const channels = require('./channels');
 const db = require('../db');
 const logger = require('../logger');
@@ -108,13 +107,12 @@ async function saveCode(customerId, kind, value, expiresAt) {
   );
 }
 
-function issueCustomerToken(customer) {
-  const token = sign({ role: 'customer', customerId: customer.id }, '8h');
+function customerSessionResult(customer) {
   return {
     ok: true,
     status: 200,
     data: {
-      token,
+      session: { role: 'customer', customerId: customer.id },
       customer: { id: customer.id, name: customer.name, email: customer.email, phone: customer.phone ?? '' },
     },
   };
@@ -220,7 +218,7 @@ async function verifyOtp({ email, code } = {}) {
     }
 
     await db.query('DELETE FROM customer_login_codes WHERE id = $1', [record.id]);
-    return issueCustomerToken(customer);
+    return customerSessionResult(customer);
   } catch (error) {
     logger.error('[customer-auth] verifyOtp falló:', error.message);
     return { ok: false, status: 500, message: error.message };
@@ -301,7 +299,7 @@ async function verifyMagicLink({ token } = {}) {
     }
 
     await db.query('DELETE FROM customer_login_codes WHERE id = $1', [record.id]);
-    return issueCustomerToken(rows[0]);
+    return customerSessionResult(rows[0]);
   } catch (error) {
     logger.error('[customer-auth] verifyMagicLink falló:', error.message);
     return { ok: false, status: 500, message: error.message };

@@ -10,6 +10,7 @@ jest.mock('../src/db', () => ({ query: jest.fn() }));
 
 const db = require('../src/db');
 const providersRoutes = require('../src/routes/providers.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use(express.json());
@@ -58,7 +59,12 @@ describe('Providers API', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.ok).toBe(true);
-    expect(response.body.data).toHaveProperty('token');
+    expect(response.body.data.context).toEqual({
+      contextKey: 'business:negocio1',
+      role: 'business-admin',
+      businessId: 'negocio1',
+    });
+    expect(response.headers['set-cookie'].some(cookie => cookie.startsWith('reservorio_access='))).toBe(true);
   });
 
   test('PUT /api/providers/:id/reservations/:row validates estado (rejects invalid)', async () => {
@@ -66,7 +72,7 @@ describe('Providers API', () => {
 
     const response = await request(app)
       .put('/api/providers/negocio1/reservations/1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ disponibilidad: 'foo' });
 
     expect(response.status).toBe(400);
@@ -79,7 +85,7 @@ describe('Providers API', () => {
 
     const response = await request(app)
       .put('/api/providers/negocio1/reservations/1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ disponibilidad: 'Cancelado' });
 
     expect(response.status).toBe(200);

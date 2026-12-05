@@ -28,9 +28,9 @@ export class AdminService {
 
     return this.auth.loginAdmin(this.auth.storedPin).pipe(
       map(res => {
-        const token = res.data?.token ?? this.auth.getAdminToken();
-        if (!token) throw new Error('No se pudo autenticar como administrador');
-        return token;
+        const contextKey = res.data?.context?.contextKey ?? this.auth.getAdminToken();
+        if (!contextKey) throw new Error('No se pudo autenticar como administrador');
+        return contextKey;
       })
     );
   }

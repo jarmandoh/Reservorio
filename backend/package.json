@@ -53,6 +53,9 @@
   },
   "jest": {
     "testEnvironment": "node",
+    "setupFilesAfterEnv": [
+      "<rootDir>/test/setup-session-auth.js"
+    ],
     "roots": [
       "<rootDir>/test"
     ],

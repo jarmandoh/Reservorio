@@ -3,6 +3,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { sign, verify } = require('../middleware/jwt');
+const { requireAuth } = require('../middleware/auth');
 const db = require('../db');
 const gsheets = require('../services/googleSheets');
 const { syncAll } = require('../services/syncService');
@@ -35,19 +36,6 @@ function isValidSheetId(id) {
   return typeof id === 'string' && SHEET_ID_RE.test(id);
 }
 
-//  Auth middleware (reutiliza lógica de businesses.routes)
-
-function requireAnyAuth(req, res, next) {
-  const hdr = req.headers.authorization;
-  if (!hdr?.startsWith('Bearer ')) return res.status(401).json({ ok: false, message: 'Token requerido' });
-  try {
-    req.authPayload = verify(hdr.slice(7));
-    next();
-  } catch {
-    res.status(401).json({ ok: false, message: 'Token invalido o expirado' });
-  }
-}
-
 function canAccessBusiness(req, res) {
   const p = req.authPayload;
   if (p.role === 'admin') return true;
@@ -63,7 +51,7 @@ function canAccessBusiness(req, res) {
  * Redirige al flujo de consentimiento de Google OAuth 2.0.
  * Requiere token admin o business-admin del negocio.
  */
-router.get('/start/:businessId', oauthLimiter, requireAnyAuth, (req, res) => {
+router.get('/start/:businessId', oauthLimiter, requireAuth, (req, res) => {
   if (!canAccessBusiness(req, res)) return;
 
   // state = JWT firmado con businessId + timestamp (CSRF protection, 10 min)
@@ -128,7 +116,7 @@ router.get('/callback', oauthLimiter, async (req, res) => {
  * GET /api/google/status/:businessId
  * Devuelve estado de vinculación Google del negocio.
  */
-router.get('/status/:businessId', requireAnyAuth, async (req, res) => {
+router.get('/status/:businessId', requireAuth, async (req, res) => {
   if (!canAccessBusiness(req, res)) return;
 
   try {
@@ -158,7 +146,7 @@ router.get('/status/:businessId', requireAnyAuth, async (req, res) => {
  * POST /api/google/disconnect/:businessId
  * Revoca tokens y desvincula Google del negocio.
  */
-router.post('/disconnect/:businessId', requireAnyAuth, async (req, res) => {
+router.post('/disconnect/:businessId', requireAuth, async (req, res) => {
   if (!canAccessBusiness(req, res)) return;
 
   try {
@@ -174,7 +162,7 @@ router.post('/disconnect/:businessId', requireAnyAuth, async (req, res) => {
  * POST /api/google/create-sheet/:businessId
  * Crea una spreadsheet template y la vincula al negocio.
  */
-router.post('/create-sheet/:businessId', requireAnyAuth, async (req, res) => {
+router.post('/create-sheet/:businessId', requireAuth, async (req, res) => {
   if (!canAccessBusiness(req, res)) return;
 
   try {
@@ -195,7 +183,7 @@ router.post('/create-sheet/:businessId', requireAnyAuth, async (req, res) => {
  * Vincula una spreadsheet existente al negocio.
  * Body: { sheetId: "xxx" }
  */
-router.post('/link-sheet/:businessId', requireAnyAuth, async (req, res) => {
+router.post('/link-sheet/:businessId', requireAuth, async (req, res) => {
   if (!canAccessBusiness(req, res)) return;
 
   const { sheetId } = req.body;
@@ -230,7 +218,7 @@ router.post('/link-sheet/:businessId', requireAnyAuth, async (req, res) => {
  * POST /api/google/sync/:businessId
  * Sincronización manual: vuelca reservas + servicios de PG   Google Sheets.
  */
-router.post('/sync/:businessId', syncLimiter, requireAnyAuth, async (req, res) => {
+router.post('/sync/:businessId', syncLimiter, requireAuth, async (req, res) => {
   if (!canAccessBusiness(req, res)) return;
 
   try {

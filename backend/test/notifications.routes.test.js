@@ -10,6 +10,7 @@ jest.mock('../src/db', () => ({ query: jest.fn() }));
 
 const db = require('../src/db');
 const notificationsRoutes = require('../src/routes/notifications.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use(express.json());
@@ -41,7 +42,7 @@ describe('Notifications routes', () => {
 
     const response = await request(app)
       .get('/api/notifications')
-      .set('Authorization', businessAuth)
+      .set(sessionHeaders(businessAuth))
       .query({ businessId: 'negocio1' });
 
     expect(response.status).toBe(200);

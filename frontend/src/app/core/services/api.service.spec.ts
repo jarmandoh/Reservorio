@@ -37,13 +37,14 @@ describe('ApiService', () => {
     expect(services).toEqual(['Corte', 'Consulta']);
   });
 
-  it('loads admin users from the admin endpoint using the admin token', () => {
+  it('loads admin users from the admin endpoint using the admin context', () => {
     let users: unknown[] | undefined;
     service.getAdminUsers('admin-token').subscribe(result => (users = result));
 
     const request = http.expectOne(`${apiUrl}/admin/users`);
     expect(request.request.method).toBe('GET');
-    expect(request.request.headers.get('Authorization')).toBe('Bearer admin-token');
+    expect(request.request.headers.get('X-Auth-Context')).toBe('admin-token');
+    expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({
       ok: true,
       data: [
@@ -61,6 +62,22 @@ describe('ApiService', () => {
     expect(users).toEqual([
       { id: 'owner-1', name: 'Ana', email: 'ana@example.com', phone: '', role: 'owner', isActive: true },
     ]);
+  });
+
+  it('sends a Supabase bearer token only to the backend session-exchange endpoint', () => {
+    service.exchangeSupabaseSession('provider-access-token', 'owner').subscribe();
+
+    const request = http.expectOne(`${apiUrl}/auth/session`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ role: 'owner' });
+    expect(request.request.headers.get('Authorization')).toBe('Bearer provider-access-token');
+    request.flush({
+      ok: true,
+      data: {
+        context: { contextKey: 'owner', role: 'owner', ownerId: 'owner-1' },
+        contexts: [{ contextKey: 'owner', role: 'owner', ownerId: 'owner-1' }],
+      },
+    });
   });
 
   it('sends owner credentials and returns the server error message', () => {
@@ -219,7 +236,7 @@ describe('ApiService', () => {
     service.getNotifications('business-1', 'business-token', 'booking-1').subscribe(value => (notifications = value));
 
     const request = http.expectOne(`${apiUrl}/notifications?businessId=business-1&bookingId=booking-1`);
-    expect(request.request.headers.get('Authorization')).toBe('Bearer business-token');
+    expect(request.request.headers.get('X-Auth-Context')).toBe('business-token');
     request.flush({ data: [{ id: 'notification-1' }] });
 
     expect(notifications).toEqual([{ id: 'notification-1' }]);
@@ -228,12 +245,12 @@ describe('ApiService', () => {
   it('requests the public catalog without auth and the management catalog with auth', () => {
     service.getCatalogProducts('business/1').subscribe();
     const publicRequest = http.expectOne(`${apiUrl}/businesses/business%2F1/products`);
-    expect(publicRequest.request.headers.has('Authorization')).toBe(false);
+    expect(publicRequest.request.headers.has('X-Auth-Context')).toBe(false);
     publicRequest.flush({ data: [] });
 
     service.getCatalogProducts('business/1', true, 'business-token').subscribe();
     const managementRequest = http.expectOne(`${apiUrl}/businesses/business%2F1/products/manage`);
-    expect(managementRequest.request.headers.get('Authorization')).toBe('Bearer business-token');
+    expect(managementRequest.request.headers.get('X-Auth-Context')).toBe('business-token');
     managementRequest.flush({});
   });
 

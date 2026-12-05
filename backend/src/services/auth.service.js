@@ -2,10 +2,7 @@
 
 const { randomUUID } = require('crypto');
 const bcrypt = require('bcrypt');
-const { sign, verify } = require('../middleware/jwt');
 const db = require('../db');
-const { isAccountActive } = require('./account-status.service');
-const logger = require('../logger');
 
 const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 
@@ -28,8 +25,7 @@ async function authenticateAdmin(pin) {
     return { ok: false, status: 401, message: 'PIN incorrecto' };
   }
 
-  const token = sign({ role: 'admin' }, '2h');
-  return { ok: true, status: 200, data: { token } };
+  return { ok: true, status: 200, data: { session: { role: 'admin' } } };
 }
 
 async function registerOwner({ name, email, password }) {
@@ -51,11 +47,10 @@ async function registerOwner({ name, email, password }) {
     passwordHash,
   ]);
 
-  const token = sign({ role: 'owner', ownerId }, '8h');
   return {
     ok: true,
     status: 201,
-    data: { token, owner: { id: ownerId, name: normalizedName, email: normalizedEmail } },
+    data: { session: { role: 'owner', ownerId }, owner: { id: ownerId, name: normalizedName, email: normalizedEmail } },
   };
 }
 
@@ -74,11 +69,13 @@ async function loginOwner({ email, password }) {
     return { ok: false, status: 401, message: 'Credenciales inválidas' };
   }
 
-  const token = sign({ role: 'owner', ownerId: owner.id }, '8h');
   return {
     ok: true,
     status: 200,
-    data: { token, owner: { id: owner.id, name: owner.name, email: owner.email } },
+    data: {
+      session: { role: 'owner', ownerId: owner.id },
+      owner: { id: owner.id, name: owner.name, email: owner.email },
+    },
   };
 }
 
@@ -90,60 +87,9 @@ async function getOwnerProfile(ownerId) {
   return { ok: true, status: 200, data: rows[0] };
 }
 
-/**
- * Reemite un token de acceso sin pedir credenciales de nuevo.
- *
- * Estrategia de "deslizamiento": se admite un token ya expirado siempre que haya
- * expirado dentro de la ventana REFRESH_GRACE (en horas, defecto 6). Se valida la
- * firma (HS256) y se re-firma el mismo rol/identidad con expiración completa.
- * Esto evita cortar sesiones activas sin introducir almacenamiento de refresh tokens.
- */
-async function refreshAccessToken(tokenValue) {
-  let payload;
-  try {
-    payload = verify(String(tokenValue).trim(), { ignoreExpiration: true });
-  } catch {
-    return { ok: false, status: 401, message: 'Token inválido' };
-  }
-
-  const allowedRoles = ['admin', 'owner', 'business-admin', 'customer'];
-  if (!allowedRoles.includes(payload.role)) {
-    return { ok: false, status: 401, message: 'Token inválido' };
-  }
-
-  const graceMs = (Number(process.env.REFRESH_GRACE) || 6) * 60 * 60 * 1000;
-  const expMs = Number(payload.exp ?? 0) * 1000;
-  if (!expMs || Date.now() > expMs + graceMs) {
-    return { ok: false, status: 401, message: 'Sesión expirada; vuelve a iniciar sesión' };
-  }
-
-  if (payload.role === 'owner' || payload.role === 'customer') {
-    const accountId = payload.role === 'owner' ? payload.ownerId : payload.customerId;
-    try {
-      if (!(await isAccountActive(payload.role, accountId))) {
-        return { ok: false, status: 401, message: 'La cuenta está bloqueada; vuelve a iniciar sesión.' };
-      }
-    } catch (error) {
-      logger.error('[auth] refresh account status check failed:', error.message);
-      return { ok: false, status: 503, message: 'No se pudo verificar el estado de la cuenta.' };
-    }
-  }
-
-  const freshPayload = { role: payload.role };
-  if (payload.role === 'owner') freshPayload.ownerId = payload.ownerId;
-  if (payload.role === 'business-admin') freshPayload.businessId = payload.businessId;
-  if (payload.role === 'customer') freshPayload.customerId = payload.customerId;
-
-  const expiresIn = payload.role === 'admin' ? '2h' : '8h';
-  const token = sign(freshPayload, expiresIn);
-
-  return { ok: true, status: 200, data: { token } };
-}
-
 module.exports = {
   authenticateAdmin,
   registerOwner,
   loginOwner,
   getOwnerProfile,
-  refreshAccessToken,
 };

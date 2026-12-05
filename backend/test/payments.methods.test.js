@@ -17,6 +17,7 @@ jest.doMock('../src/services/notifications.service', () => ({
 const { sign } = require('../src/middleware/jwt');
 const paymentsRoutes = require('../src/routes/payments.routes');
 const notificationsService = require('../src/services/notifications.service');
+const { sessionHeaders } = require('./helpers/session-auth');
 const customerAuth = `Bearer ${sign({ role: 'customer', customerId: 'c1' })}`;
 
 const ORIGINAL_DB_URL = process.env.DATABASE_URL;
@@ -81,7 +82,7 @@ describe('payments — más canales y confirmación manual', () => {
   test('POST /checkout con método transfer devuelve instrucciones bancarias sin pasarela', async () => {
     const res = await request(buildApp())
       .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'b1',
         providerId: 'neg1',
@@ -103,7 +104,7 @@ describe('payments — más canales y confirmación manual', () => {
   test('POST /checkout con método cash devuelve instrucciones en efectivo', async () => {
     const res = await request(buildApp())
       .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'b1',
         providerId: 'neg1',
@@ -122,7 +123,7 @@ describe('payments — más canales y confirmación manual', () => {
   test('POST /checkout con card sin Stripe devuelve flujo dev', async () => {
     const res = await request(buildApp())
       .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'b1',
         providerId: 'neg1',
@@ -140,7 +141,7 @@ describe('payments — más canales y confirmación manual', () => {
   test('POST /checkout acepta URLs de retorno del frontend configurado', async () => {
     const res = await request(buildApp())
       .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'b1',
         providerId: 'neg1',
@@ -159,7 +160,7 @@ describe('payments — más canales y confirmación manual', () => {
   });
 
   test('POST /checkout rechaza URLs de retorno fuera del origen de frontend', async () => {
-    const res = await request(buildApp()).post('/api/payments/checkout').set('Authorization', customerAuth).send({
+    const res = await request(buildApp()).post('/api/payments/checkout').set(sessionHeaders(customerAuth)).send({
       bookingId: 'b1',
       providerId: 'neg1',
       customerId: 'c1',
@@ -176,7 +177,7 @@ describe('payments — más canales y confirmación manual', () => {
   });
 
   test('POST /checkout rechaza rutas de retorno no correspondientes al pago', async () => {
-    const res = await request(buildApp()).post('/api/payments/checkout').set('Authorization', customerAuth).send({
+    const res = await request(buildApp()).post('/api/payments/checkout').set(sessionHeaders(customerAuth)).send({
       bookingId: 'b1',
       providerId: 'neg1',
       customerId: 'c1',
@@ -196,7 +197,7 @@ describe('payments — más canales y confirmación manual', () => {
     process.env.FRONTEND_URL = 'https://reservorio.example';
     const validResponse = await request(buildApp())
       .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'b1',
         providerId: 'neg1',
@@ -215,7 +216,7 @@ describe('payments — más canales y confirmación manual', () => {
     db.connect.mockClear();
     const invalidResponse = await request(buildApp())
       .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'b1',
         providerId: 'neg1',
@@ -242,7 +243,7 @@ describe('payments — más canales y confirmación manual', () => {
     const token = sign({ role: 'business-admin', businessId: 'neg1' });
     const res = await request(buildApp())
       .patch('/api/payments/pay-1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ status: 'paid' });
 
     expect(res.status).toBe(200);
@@ -258,7 +259,7 @@ describe('payments — más canales y confirmación manual', () => {
     const token = sign({ role: 'business-admin', businessId: 'otro-negocio' });
     const res = await request(buildApp())
       .patch('/api/payments/pay-1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ status: 'paid' });
 
     expect(res.status).toBe(403);
@@ -268,7 +269,7 @@ describe('payments — más canales y confirmación manual', () => {
     const token = sign({ role: 'admin' });
     const res = await request(buildApp())
       .patch('/api/payments/pay-1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ status: 'hackeado' });
 
     expect(res.status).toBe(400);

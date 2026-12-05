@@ -14,6 +14,8 @@ const {
 } = require('../middleware/auth');
 const { handleValidation } = require('../middleware/validation');
 const businessesService = require('../services/businesses.service');
+const sessionService = require('../services/session.service');
+const logger = require('../logger');
 const checkoutService = require('../services/checkout.service');
 const { tooManyRequests } = require('../middleware/rate-limit');
 
@@ -192,11 +194,18 @@ router.post('/:id/auth', pinLimiter, async (req, res) => {
 
   try {
     const result = await businessesService.authenticateBusiness(req.params.id, pin);
-    return res
-      .status(result.status)
-      .json({ ok: result.ok, ...(result.ok ? { data: result.data } : { message: result.message }) });
-  } catch (e) {
-    res.status(500).json({ ok: false, message: e.message });
+    const data = { ...(result.data || {}) };
+    const identity = data.session;
+    delete data.session;
+    if (result.ok && identity) {
+      const session = await sessionService.createSessionForRequest(req, res, identity);
+      data.context = session.context;
+      data.contexts = session.contexts;
+    }
+    return res.status(result.status).json({ ok: result.ok, ...(result.ok ? { data } : { message: result.message }) });
+  } catch (error) {
+    logger.error('Error en autenticación de negocio:', error);
+    return res.status(500).json({ ok: false, message: 'Server error' });
   }
 });
 

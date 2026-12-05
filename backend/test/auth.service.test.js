@@ -12,9 +12,10 @@ describe('AuthService', () => {
     expect(result.message).toContain('PIN incorrecto');
   });
 
-  test('authenticateAdmin returns a token for a valid pin', async () => {
+  test('authenticateAdmin returns a session identity for a valid pin', async () => {
     const result = await authService.authenticateAdmin('1234');
     expect(result.ok).toBe(true);
-    expect(result.data?.token).toBeDefined();
+    expect(result.data?.session).toEqual({ role: 'admin' });
+    expect(result.data?.token).toBeUndefined();
   });
 });

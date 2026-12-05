@@ -11,6 +11,7 @@ const express = require('express');
 const db = require('../src/db');
 const customersService = require('../src/services/customers.service');
 const customersRoutes = require('../src/routes/customers.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const ORIGINAL_DB_URL = process.env.DATABASE_URL;
 
@@ -161,7 +162,7 @@ describe('GDPR — consentimiento, export y borrado', () => {
 
       const res = await request(buildApp())
         .get('/api/customers/c2/export')
-        .set('Authorization', `Bearer ${customerToken('c1')}`);
+        .set(sessionHeaders(customerToken('c1')));
 
       expect(res.status).toBe(403);
     });
@@ -172,7 +173,7 @@ describe('GDPR — consentimiento, export y borrado', () => {
 
       const res = await request(buildApp())
         .get('/api/customers/c1/export')
-        .set('Authorization', `Bearer ${customerToken('c1')}`);
+        .set(sessionHeaders(customerToken('c1')));
 
       expect(res.status).toBe(200);
       expect(res.body.ok).toBe(true);
@@ -185,7 +186,7 @@ describe('GDPR — consentimiento, export y borrado', () => {
 
       const res = await request(buildApp())
         .delete('/api/customers/c1')
-        .set('Authorization', `Bearer ${customerToken('c1')}`);
+        .set(sessionHeaders(customerToken('c1')));
 
       expect(res.status).toBe(200);
       expect(res.body.data.anonymized).toBe(true);

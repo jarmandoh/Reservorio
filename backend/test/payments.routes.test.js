@@ -18,6 +18,7 @@ jest.doMock('../src/services/notifications.service', () => ({
 }));
 
 const paymentsRoutes = require('../src/routes/payments.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use(express.json());
@@ -49,7 +50,7 @@ describe('Payments API', () => {
   test('GET /api/payments returns a valid payload', async () => {
     state.payments.set(insertedPayment.id, { ...insertedPayment });
 
-    const response = await request(app).get('/api/payments').set('Authorization', customerAuth);
+    const response = await request(app).get('/api/payments').set(sessionHeaders(customerAuth));
     expect(response.status).toBe(200);
     expect(response.body.ok).toBe(true);
     expect(Array.isArray(response.body.data)).toBe(true);
@@ -74,12 +75,12 @@ describe('Payments API', () => {
     });
     const response = await request(app)
       .post('/api/payments')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .set('Idempotency-Key', 'payment-create-1')
       .send({ ...payload, status: 'paid' });
     const replay = await request(app)
       .post('/api/payments')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .set('Idempotency-Key', 'payment-create-1')
       .send(payload);
 
@@ -95,7 +96,7 @@ describe('Payments API', () => {
   test('POST /api/payments accepts alternative payment methods', async () => {
     const response = await request(app)
       .post('/api/payments')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'booking-paypal',
         providerId: 'neg1',
@@ -115,7 +116,7 @@ describe('Payments API', () => {
   test('POST /api/payments/checkout creates a checkout intent in dev fallback mode', async () => {
     const response = await request(app)
       .post('/api/payments/checkout')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({
         bookingId: 'booking-456',
         providerId: 'neg1',
@@ -144,7 +145,7 @@ describe('Payments API', () => {
       precio: 30,
     });
 
-    const response = await request(app).post('/api/payments/checkout').set('Authorization', customerAuth).send({
+    const response = await request(app).post('/api/payments/checkout').set(sessionHeaders(customerAuth)).send({
       bookingId: 'booking-other',
       customerId: 'c1',
       providerId: 'neg1',

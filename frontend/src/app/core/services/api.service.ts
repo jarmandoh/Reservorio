@@ -65,14 +65,28 @@ export interface BusinessPage {
   pageSize: number;
 }
 
+export interface AuthContext {
+  contextKey: string;
+  role: 'admin' | 'owner' | 'business-admin' | 'customer';
+  ownerId?: string;
+  businessId?: string;
+  customerId?: string;
+  expiresAt?: string;
+}
+
+export interface AuthSessionData {
+  context: AuthContext;
+  contexts: AuthContext[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly offline = inject(OfflineService);
   private readonly base = environment.apiUrl;
 
-  private authHeader(token: string): { headers: HttpHeaders } {
-    return { headers: new HttpHeaders({ Authorization: `Bearer ${token}` }) };
+  private authHeader(contextKey: string): { headers: HttpHeaders } {
+    return { headers: new HttpHeaders({ 'X-Auth-Context': contextKey }) };
   }
 
   private cachedGet<T>(key: string, request$: Observable<T>): Observable<T> {
@@ -128,21 +142,21 @@ export class ApiService {
 
   // ── Auth ──────────────────────────────────────────────────────────────
 
-  loginAdmin(pin: string): Observable<ApiResponse<{ token: string }>> {
+  loginAdmin(pin: string): Observable<ApiResponse<AuthSessionData>> {
     return this.http
-      .post<ApiResponse<{ token: string }>>(`${this.base}/auth/admin`, { pin })
+      .post<ApiResponse<AuthSessionData>>(`${this.base}/auth/admin`, { pin })
       .pipe(catchError(this.handleError));
   }
 
-  loginBusiness(id: string, pin: string): Observable<ApiResponse<{ token: string; business: Business }>> {
+  loginBusiness(id: string, pin: string): Observable<ApiResponse<AuthSessionData & { business: Business }>> {
     return this.http
-      .post<ApiResponse<{ token: string; business: Business }>>(`${this.base}/businesses/${id}/auth`, { pin })
+      .post<ApiResponse<AuthSessionData & { business: Business }>>(`${this.base}/businesses/${id}/auth`, { pin })
       .pipe(catchError(this.handleError));
   }
 
-  loginOwner(email: string, password: string): Observable<ApiResponse<{ token: string }>> {
+  loginOwner(email: string, password: string): Observable<ApiResponse<AuthSessionData & { owner?: Owner }>> {
     return this.http
-      .post<ApiResponse<{ token: string }>>(`${this.base}/auth/owner/login`, { email, password })
+      .post<ApiResponse<AuthSessionData & { owner?: Owner }>>(`${this.base}/auth/owner/login`, { email, password })
       .pipe(catchError(this.handleError));
   }
 
@@ -152,9 +166,9 @@ export class ApiService {
       .pipe(catchError(this.handleError));
   }
 
-  verifyCustomerOtp(email: string, code: string): Observable<ApiResponse<{ token: string; customer: Customer }>> {
+  verifyCustomerOtp(email: string, code: string): Observable<ApiResponse<AuthSessionData & { customer: Customer }>> {
     return this.http
-      .post<ApiResponse<{ token: string; customer: Customer }>>(`${this.base}/auth/customer/otp/verify`, {
+      .post<ApiResponse<AuthSessionData & { customer: Customer }>>(`${this.base}/auth/customer/otp/verify`, {
         email,
         code,
       })
@@ -169,32 +183,59 @@ export class ApiService {
       .pipe(catchError(this.handleError));
   }
 
-  verifyCustomerMagicLink(token: string): Observable<ApiResponse<{ token: string; customer: Customer }>> {
+  verifyCustomerMagicLink(token: string): Observable<ApiResponse<AuthSessionData & { customer: Customer }>> {
     return this.http
-      .post<ApiResponse<{ token: string; customer: Customer }>>(`${this.base}/auth/customer/magic-link/verify`, {
+      .post<ApiResponse<AuthSessionData & { customer: Customer }>>(`${this.base}/auth/customer/magic-link/verify`, {
         token,
       })
       .pipe(catchError(this.handleError));
   }
 
-  registerOwner(payload: OwnerAuthPayload): Observable<ApiResponse<{ token: string }>> {
+  registerOwner(
+    payload: OwnerAuthPayload
+  ): Observable<ApiResponse<{ context?: AuthContext; contexts?: AuthContext[]; owner?: Owner }>> {
     return this.http
-      .post<ApiResponse<{ token: string }>>(`${this.base}/auth/owner/register`, payload)
-      .pipe(catchError(this.handleError));
-  }
-
-  refreshToken(token: string): Observable<ApiResponse<{ token: string }>> {
-    return this.http
-      .post<ApiResponse<{ token: string }>>(`${this.base}/auth/refresh`, { token })
-      .pipe(catchError(this.handleError));
-  }
-
-  getAuthMe(token: string): Observable<ApiResponse<{ role: string; ownerId?: string; customerId?: string }>> {
-    return this.http
-      .get<ApiResponse<{ role: string; ownerId?: string; customerId?: string }>>(
-        `${this.base}/auth/me`,
-        this.authHeader(token)
+      .post<ApiResponse<{ context?: AuthContext; contexts?: AuthContext[]; owner?: Owner }>>(
+        `${this.base}/auth/owner/register`,
+        payload
       )
+      .pipe(catchError(this.handleError));
+  }
+
+  refreshToken(contextKey: string): Observable<ApiResponse<{ contexts: AuthContext[] }>> {
+    return this.http
+      .post<ApiResponse<{ contexts: AuthContext[] }>>(`${this.base}/auth/refresh`, {}, this.authHeader(contextKey))
+      .pipe(catchError(this.handleError));
+  }
+
+  exchangeSupabaseSession(
+    token: string,
+    role?: 'owner' | 'customer' | 'admin'
+  ): Observable<ApiResponse<AuthSessionData>> {
+    return this.http
+      .post<ApiResponse<AuthSessionData>>(`${this.base}/auth/session`, role ? { role } : {}, {
+        headers: new HttpHeaders({ Authorization: `Bearer ${token}` }),
+      })
+      .pipe(catchError(this.handleError));
+  }
+
+  getAuthMe(contextKey: string): Observable<ApiResponse<AuthContext>> {
+    return this.http
+      .get<ApiResponse<AuthContext>>(`${this.base}/auth/me`, this.authHeader(contextKey))
+      .pipe(catchError(this.handleError));
+  }
+
+  getSessionContexts(): Observable<ApiResponse<{ contexts: AuthContext[] }>> {
+    return this.http
+      .get<ApiResponse<{ contexts: AuthContext[] }>>(`${this.base}/auth/contexts`)
+      .pipe(catchError(this.handleError));
+  }
+
+  logoutSession(contextKey?: string): Observable<ApiResponse<{ contexts?: AuthContext[] }>> {
+    const url = contextKey ? `${this.base}/auth/logout/context` : `${this.base}/auth/logout`;
+    const options = contextKey ? this.authHeader(contextKey) : {};
+    return this.http
+      .post<ApiResponse<{ contexts?: AuthContext[] }>>(url, {}, options)
       .pipe(catchError(this.handleError));
   }
 

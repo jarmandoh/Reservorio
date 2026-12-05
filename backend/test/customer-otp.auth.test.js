@@ -15,7 +15,6 @@ jest.mock('../src/services/channels', () => ({
   resetOutbox: jest.fn(),
 }));
 
-const jwt = require('jsonwebtoken');
 const request = require('supertest');
 const express = require('express');
 const db = require('../src/db');
@@ -123,9 +122,15 @@ describe('Auth API — OTP y magic-link de cliente', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.ok).toBe(true);
-      const payload = jwt.verify(res.body.data.token, 'test-secret');
-      expect(payload.role).toBe('customer');
-      expect(payload.customerId).toBe('c1');
+      expect(res.body.data.context).toEqual({
+        contextKey: 'customer',
+        role: 'customer',
+        customerId: 'c1',
+      });
+      expect(res.body.data.token).toBeUndefined();
+      expect(res.headers['set-cookie']).toEqual(
+        expect.arrayContaining([expect.stringContaining('reservorio_access=')])
+      );
 
       // El código ya fue consumido → no se puede reutilizar.
       db.query.mockReset();
@@ -196,9 +201,15 @@ describe('Auth API — OTP y magic-link de cliente', () => {
 
       expect(res.status).toBe(200);
       expect(res.body.ok).toBe(true);
-      const payload = jwt.verify(res.body.data.token, 'test-secret');
-      expect(payload.role).toBe('customer');
-      expect(payload.customerId).toBe('c1');
+      expect(res.body.data.context).toEqual({
+        contextKey: 'customer',
+        role: 'customer',
+        customerId: 'c1',
+      });
+      expect(res.body.data.token).toBeUndefined();
+      expect(res.headers['set-cookie']).toEqual(
+        expect.arrayContaining([expect.stringContaining('reservorio_access=')])
+      );
 
       db.query.mockReset();
       db.query.mockResolvedValueOnce({ rows: [] });

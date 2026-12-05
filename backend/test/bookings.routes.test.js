@@ -12,6 +12,7 @@ jest.mock('../src/services/account-status.service', () => ({ isAccountActive: je
 
 const db = require('../src/db');
 const bookingsRoutes = require('../src/routes/bookings.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use(express.json());
@@ -37,7 +38,7 @@ describe('Bookings routes', () => {
       .mockResolvedValueOnce({ rows: [{ id: 'customer1' }] })
       .mockRejectedValueOnce({ code: '23505', message: 'duplicate key value violates unique constraint' });
 
-    const response = await request(app).post('/api/bookings').set('Authorization', customerAuth).send(bookingPayload);
+    const response = await request(app).post('/api/bookings').set(sessionHeaders(customerAuth)).send(bookingPayload);
 
     expect(response.status).toBe(409);
     expect(response.body.ok).toBe(false);
@@ -68,7 +69,7 @@ describe('Bookings routes', () => {
 
     const response = await request(app)
       .post('/api/bookings')
-      .set('Authorization', customerAuth)
+      .set(sessionHeaders(customerAuth))
       .send({ ...bookingPayload, notes: 'Primera vez' });
 
     expect(response.status).toBe(201);

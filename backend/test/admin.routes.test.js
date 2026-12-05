@@ -21,6 +21,7 @@ const customersService = require('../src/services/customers.service');
 const paymentsService = require('../src/services/payments.service');
 const adminUsersService = require('../src/services/admin-users.service');
 const adminRoutes = require('../src/routes/admin.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const ORIGINAL_DB_URL = process.env.DATABASE_URL;
 
@@ -73,7 +74,7 @@ describe('admin.routes — panel avanzado', () => {
 
   test('403 con rol no admin', async () => {
     const token = sign({ role: 'business-admin', businessId: 'b1' });
-    const res = await request(buildApp()).get('/api/admin/stats').set('Authorization', `Bearer ${token}`);
+    const res = await request(buildApp()).get('/api/admin/stats').set(sessionHeaders(token));
     expect(res.status).toBe(403);
   });
 
@@ -84,7 +85,7 @@ describe('admin.routes — panel avanzado', () => {
       data: [{ id: 'owner-1', role: 'owner', name: 'Ana', email: 'ana@example.com', phone: '', isActive: true }],
     });
 
-    const res = await request(buildApp()).get('/api/admin/users').set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).get('/api/admin/users').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(res.body.data[0].role).toBe('owner');
@@ -99,7 +100,7 @@ describe('admin.routes — panel avanzado', () => {
 
   test('GET /users rechaza tokens que no son de administrador', async () => {
     const token = sign({ role: 'business-admin', businessId: 'business-1' });
-    const res = await request(buildApp()).get('/api/admin/users').set('Authorization', `Bearer ${token}`);
+    const res = await request(buildApp()).get('/api/admin/users').set(sessionHeaders(token));
 
     expect(res.status).toBe(403);
     expect(adminUsersService.listAdminUsers).not.toHaveBeenCalled();
@@ -110,7 +111,7 @@ describe('admin.routes — panel avanzado', () => {
 
     const res = await request(buildApp())
       .put('/api/admin/users/owner/owner-1')
-      .set('Authorization', `Bearer ${adminToken()}`)
+      .set(sessionHeaders(adminToken()))
       .send(payload);
 
     expect(res.status).toBe(200);
@@ -120,7 +121,7 @@ describe('admin.routes — panel avanzado', () => {
   test('PATCH /users/:role/:id/status cambia el estado de la cuenta', async () => {
     const res = await request(buildApp())
       .patch('/api/admin/users/customer/customer-1/status')
-      .set('Authorization', `Bearer ${adminToken()}`)
+      .set(sessionHeaders(adminToken()))
       .send({ isActive: false });
 
     expect(res.status).toBe(200);
@@ -143,7 +144,7 @@ describe('admin.routes — panel avanzado', () => {
       ],
     });
 
-    const res = await request(buildApp()).get('/api/admin/stats').set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).get('/api/admin/stats').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
@@ -166,7 +167,7 @@ describe('admin.routes — panel avanzado', () => {
       ],
     });
 
-    const res = await request(buildApp()).get('/api/admin/reviews').set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).get('/api/admin/reviews').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(res.body.data[0].businessName).toBe('Barbería Norte');
@@ -176,7 +177,7 @@ describe('admin.routes — panel avanzado', () => {
   test('DELETE /reviews/:id elimina la reseña', async () => {
     db.query.mockResolvedValueOnce({ rows: [{ id: 9 }] });
 
-    const res = await request(buildApp()).delete('/api/admin/reviews/9').set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).delete('/api/admin/reviews/9').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM ratings'), [9]);
@@ -185,9 +186,7 @@ describe('admin.routes — panel avanzado', () => {
   test('DELETE /services/:serviceId elimina el servicio', async () => {
     db.query.mockResolvedValueOnce({ rows: [{ id: 4 }] });
 
-    const res = await request(buildApp())
-      .delete('/api/admin/services/4')
-      .set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).delete('/api/admin/services/4').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM services'), [4]);
@@ -203,9 +202,7 @@ describe('admin.routes — panel avanzado', () => {
       ],
     });
 
-    const res = await request(buildApp())
-      .get('/api/admin/payments?status=pending')
-      .set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).get('/api/admin/payments?status=pending').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(res.body.data.map(p => p.id)).toEqual(['p2', 'p3']);
@@ -217,7 +214,7 @@ describe('admin.routes — panel avanzado', () => {
     customersService.listCustomers.mockResolvedValue({ ok: true, data: [{ id: 'c1' }] });
     paymentsService.listPayments.mockResolvedValue({ ok: true, data: [{ id: 'p1', status: 'paid', amount: 25 }] });
 
-    const res = await request(buildApp()).get('/api/admin/stats').set('Authorization', `Bearer ${adminToken()}`);
+    const res = await request(buildApp()).get('/api/admin/stats').set(sessionHeaders(adminToken()));
 
     expect(res.status).toBe(200);
     expect(res.body.data.bookings).toBe(1);

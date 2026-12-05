@@ -188,6 +188,53 @@ CREATE TABLE IF NOT EXISTS customer_login_codes (
 );
 CREATE INDEX IF NOT EXISTS idx_customer_login_codes_hash ON customer_login_codes(code_hash);
 
+-- Sesiones de navegador con refresh tokens de un solo uso (solo se guarda su hash).
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id                  UUID PRIMARY KEY,
+  refresh_expires_at   TIMESTAMPTZ NOT NULL,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  revoked_at           TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_active_expiry
+  ON auth_sessions (refresh_expires_at)
+  WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_revoked_at
+  ON auth_sessions (revoked_at)
+  WHERE revoked_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS auth_refresh_tokens (
+  token_hash  TEXT PRIMARY KEY,
+  session_id  UUID NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  consumed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_auth_refresh_tokens_session
+  ON auth_refresh_tokens (session_id, expires_at);
+
+CREATE TABLE IF NOT EXISTS auth_session_contexts (
+  session_id           UUID NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE,
+  context_key          TEXT NOT NULL,
+  role                 TEXT NOT NULL CHECK (role IN ('admin', 'owner', 'business-admin', 'customer')),
+  owner_id             TEXT REFERENCES owners(id) ON DELETE CASCADE,
+  business_id          TEXT REFERENCES businesses(id) ON DELETE CASCADE,
+  customer_id          TEXT REFERENCES customers(id) ON DELETE CASCADE,
+  idle_timeout_seconds INTEGER NOT NULL CHECK (idle_timeout_seconds > 0),
+  last_seen_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  absolute_expires_at  TIMESTAMPTZ NOT NULL,
+  revoked_at           TIMESTAMPTZ,
+  PRIMARY KEY (session_id, context_key),
+  CHECK (
+    (role = 'admin' AND context_key = 'admin' AND owner_id IS NULL AND business_id IS NULL AND customer_id IS NULL)
+    OR (role = 'owner' AND context_key = 'owner' AND owner_id IS NOT NULL AND business_id IS NULL AND customer_id IS NULL)
+    OR (role = 'customer' AND context_key = 'customer' AND customer_id IS NOT NULL AND owner_id IS NULL AND business_id IS NULL)
+    OR (role = 'business-admin' AND context_key = 'business:' || business_id AND business_id IS NOT NULL AND owner_id IS NULL AND customer_id IS NULL)
+  )
+);
+CREATE INDEX IF NOT EXISTS idx_auth_session_contexts_active
+  ON auth_session_contexts (session_id, context_key, absolute_expires_at)
+  WHERE revoked_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS bookings (
   id            TEXT PRIMARY KEY,
   provider_id   TEXT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
@@ -793,6 +840,9 @@ ALTER TABLE services ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE customers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE customer_login_codes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_refresh_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_session_contexts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
@@ -820,6 +870,9 @@ ALTER TABLE services FORCE ROW LEVEL SECURITY;
 ALTER TABLE reservations FORCE ROW LEVEL SECURITY;
 ALTER TABLE customers FORCE ROW LEVEL SECURITY;
 ALTER TABLE customer_login_codes FORCE ROW LEVEL SECURITY;
+ALTER TABLE auth_sessions FORCE ROW LEVEL SECURITY;
+ALTER TABLE auth_refresh_tokens FORCE ROW LEVEL SECURITY;
+ALTER TABLE auth_session_contexts FORCE ROW LEVEL SECURITY;
 ALTER TABLE bookings FORCE ROW LEVEL SECURITY;
 ALTER TABLE notifications FORCE ROW LEVEL SECURITY;
 ALTER TABLE payments FORCE ROW LEVEL SECURITY;
@@ -846,7 +899,8 @@ DECLARE
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'businesses', 'business_owners', 'owners', 'services', 'reservations',
-    'customers', 'customer_login_codes', 'bookings', 'notifications', 'payments',
+    'customers', 'customer_login_codes', 'auth_sessions', 'auth_refresh_tokens',
+    'auth_session_contexts', 'bookings', 'notifications', 'payments',
     'analytics_events', 'categories', 'business_categories', 'schedules', 'tags',
     'business_tags', 'products', 'subscription_plans', 'business_registration_settings',
     'business_subscriptions', 'business_subscription_payments', 'owner_notifications',
@@ -875,6 +929,9 @@ DROP POLICY IF EXISTS owner_notifications_owner_read ON owner_notifications;
 DROP POLICY IF EXISTS owner_notifications_owner_update ON owner_notifications;
 DROP POLICY IF EXISTS reservations_customer_read_available ON reservations;
 DROP POLICY IF EXISTS reservations_customer_claim_slot ON reservations;
+DROP POLICY IF EXISTS auth_sessions_rls ON auth_sessions;
+DROP POLICY IF EXISTS auth_refresh_tokens_rls ON auth_refresh_tokens;
+DROP POLICY IF EXISTS auth_session_contexts_rls ON auth_session_contexts;
 
 CREATE OR REPLACE FUNCTION app_rls_business_published(target_business_id text) RETURNS boolean
 LANGUAGE sql STABLE AS $$
@@ -949,6 +1006,15 @@ CREATE POLICY customers_rls ON customers USING (
 CREATE POLICY customer_login_codes_rls ON customer_login_codes USING (
   app_rls_role() IN ('admin', 'auth') OR customer_id = app_rls_customer_id()
 );
+CREATE POLICY auth_sessions_rls ON auth_sessions
+  USING (app_rls_role() = 'auth')
+  WITH CHECK (app_rls_role() = 'auth');
+CREATE POLICY auth_refresh_tokens_rls ON auth_refresh_tokens
+  USING (app_rls_role() = 'auth')
+  WITH CHECK (app_rls_role() = 'auth');
+CREATE POLICY auth_session_contexts_rls ON auth_session_contexts
+  USING (app_rls_role() = 'auth')
+  WITH CHECK (app_rls_role() = 'auth');
 CREATE POLICY bookings_rls ON bookings USING (
   app_rls_role() = 'admin'
   OR customer_id = app_rls_customer_id()
@@ -1063,6 +1129,21 @@ CREATE POLICY idempotency_requests_rls ON idempotency_requests
     OR (
       app_rls_role() = 'customer'
       AND scope LIKE '%:' || app_rls_customer_id()
+    )
+    OR (
+      scope LIKE 'payment-create:%'
+      OR scope LIKE 'payment-checkout:%'
+    ) AND EXISTS (
+      SELECT 1
+        FROM bookings b
+       WHERE scope IN (
+         'payment-create:' || b.id::text,
+         'payment-checkout:' || b.id::text
+       )
+         AND (
+           (app_rls_role() = 'customer' AND b.customer_id = app_rls_customer_id())
+           OR app_rls_business_access(b.provider_id)
+         )
     )
   );
 CREATE POLICY payment_webhook_events_rls ON payment_webhook_events USING (app_rls_role() IN ('admin', 'anon'));

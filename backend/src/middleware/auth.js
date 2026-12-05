@@ -1,24 +1,15 @@
 'use strict';
 
-const { verify } = require('./jwt');
 const db = require('../db');
 const { runWithRlsContext } = require('../db-context');
-const { resolveAuthPayload } = require('../services/supabase-auth.service');
 const { isAccountActive } = require('../services/account-status.service');
+const sessionService = require('../services/session.service');
 const logger = require('../logger');
 
 function getBearerToken(req) {
   const header = String(req.headers.authorization || '');
   if (!header.startsWith('Bearer ')) return null;
   return header.slice(7).trim();
-}
-
-async function resolveToken(token) {
-  try {
-    return verify(token);
-  } catch {
-    return resolveAuthPayload(token);
-  }
 }
 
 async function ensureActiveAccount(payload, res) {
@@ -35,21 +26,31 @@ async function ensureActiveAccount(payload, res) {
   return false;
 }
 
-function requireAuth(req, res, next) {
-  const token = getBearerToken(req);
-  if (!token) {
-    return res.status(401).json({ ok: false, message: 'Token requerido' });
+async function authenticateRequest(req, res, next) {
+  if (req.headers.authorization) {
+    return res.status(401).json({ ok: false, message: 'La autenticación Bearer ya no está habilitada.' });
   }
 
-  return resolveToken(token).then(
-    async payload => {
-      if (!payload) return res.status(401).json({ ok: false, message: 'Token invalido o expirado' });
-      if (!(await ensureActiveAccount(payload, res))) return;
-      req.authPayload = payload;
-      return runWithRlsContext(req.authPayload, next);
-    },
-    () => res.status(401).json({ ok: false, message: 'Token invalido o expirado' })
-  );
+  const accessToken = sessionService.getCookie(req, sessionService.ACCESS_COOKIE);
+  const contextKey = req.get('X-Auth-Context');
+  if (!accessToken || !contextKey) {
+    return res.status(401).json({ ok: false, message: 'Sesión y contexto de autenticación requeridos.' });
+  }
+
+  try {
+    const payload = await sessionService.authenticateAccessToken(accessToken, contextKey);
+    if (!payload) return res.status(401).json({ ok: false, message: 'Sesión inválida o expirada.' });
+    if (!(await ensureActiveAccount(payload, res))) return;
+    req.authPayload = payload;
+    return await runWithRlsContext(payload, next);
+  } catch (error) {
+    logger.error('[auth] session validation failed:', error.message);
+    return res.status(503).json({ ok: false, message: 'No se pudo verificar la sesión.' });
+  }
+}
+
+function requireAuth(req, res, next) {
+  return authenticateRequest(req, res, next);
 }
 
 function requireAdmin(req, res, next) {
@@ -132,23 +133,10 @@ async function canAccessBusiness(req, res) {
 }
 
 async function requireBusinessAuth(req, res, next) {
-  const token = getBearerToken(req);
-  if (!token) {
-    return res.status(401).json({ ok: false, message: 'Token requerido' });
-  }
-
-  return resolveToken(token).then(
-    async payload => {
-      if (!payload) return res.status(401).json({ ok: false, message: 'Token invalido o expirado' });
-      if (!(await ensureActiveAccount(payload, res))) return;
-      req.authPayload = payload;
-      return runWithRlsContext(req.authPayload, async () => {
-        if (!(await canAccessBusiness(req, res))) return;
-        next();
-      });
-    },
-    () => res.status(401).json({ ok: false, message: 'Token invalido o expirado' })
-  );
+  return authenticateRequest(req, res, async () => {
+    if (!(await canAccessBusiness(req, res))) return;
+    next();
+  });
 }
 
 module.exports = {

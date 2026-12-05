@@ -13,6 +13,7 @@ const db = require('../src/db');
 const { sign } = require('../src/middleware/jwt');
 const reservationsRoutes = require('../src/routes/reservations.routes');
 const servicesRoutes = require('../src/routes/services.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use(express.json());
@@ -28,14 +29,14 @@ describe('Legacy routes', () => {
     const response = await request(app).get('/api/reservations').query({ businessId: 'negocio1' });
     expect(response.status).toBe(401);
     expect(response.body.ok).toBe(false);
-    expect(response.body.message).toContain('Token requerido');
+    expect(response.body.message).toContain('Sesión y contexto');
   });
 
   test('GET /api/reservations denies customers without business access', async () => {
     const token = sign({ role: 'customer', customerId: 'customer-1' });
     const response = await request(app)
       .get('/api/reservations')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .query({ businessId: 'negocio1' });
 
     expect(response.status).toBe(403);
@@ -73,7 +74,7 @@ describe('Legacy routes', () => {
       });
 
     const token = sign({ role: 'business-admin', businessId: 'negocio1' });
-    const response = await request(app).post('/api/reservations').set('Authorization', `Bearer ${token}`).send({
+    const response = await request(app).post('/api/reservations').set(sessionHeaders(token)).send({
       businessId: 'negocio1',
       franja: '09:00',
       cliente: 'Juan',
@@ -93,7 +94,7 @@ describe('Legacy routes', () => {
     db.query.mockResolvedValueOnce({ rows: [{ reservations_enabled: false }] });
 
     const token = sign({ role: 'business-admin', businessId: 'negocio1' });
-    const response = await request(app).post('/api/reservations').set('Authorization', `Bearer ${token}`).send({
+    const response = await request(app).post('/api/reservations').set(sessionHeaders(token)).send({
       businessId: 'negocio1',
       franja: '09:00',
       cliente: 'Juan',
@@ -107,7 +108,7 @@ describe('Legacy routes', () => {
 
   test('POST /api/reservations requires businessId', async () => {
     const token = sign({ role: 'admin' });
-    const response = await request(app).post('/api/reservations').set('Authorization', `Bearer ${token}`).send({
+    const response = await request(app).post('/api/reservations').set(sessionHeaders(token)).send({
       franja: '09:00',
       cliente: 'Juan',
       telefono: '+1234567890',
@@ -124,7 +125,7 @@ describe('Legacy routes', () => {
       .mockResolvedValueOnce({ rows: [{ id: 99 }] });
 
     const token = sign({ role: 'business-admin', businessId: 'negocio1' });
-    const response = await request(app).post('/api/reservations').set('Authorization', `Bearer ${token}`).send({
+    const response = await request(app).post('/api/reservations').set(sessionHeaders(token)).send({
       businessId: 'negocio1',
       franja: '09:00',
       cliente: 'Juan',
@@ -140,7 +141,7 @@ describe('Legacy routes', () => {
 
   test('POST /api/reservations denies customers without business access', async () => {
     const token = sign({ role: 'customer', customerId: 'customer-1' });
-    const response = await request(app).post('/api/reservations').set('Authorization', `Bearer ${token}`).send({
+    const response = await request(app).post('/api/reservations').set(sessionHeaders(token)).send({
       businessId: 'negocio1',
       franja: '09:00',
       cliente: 'Juan',
@@ -159,7 +160,7 @@ describe('Legacy routes', () => {
 
     const response = await request(app)
       .put('/api/reservations/1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ disponibilidad: 'Confirmado', notas: 'ok' });
 
     expect(response.status).toBe(200);
@@ -181,7 +182,7 @@ describe('Legacy routes', () => {
 
     const response = await request(app)
       .delete('/api/services/Corte')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .query({ businessId: 'negocio1' });
 
     expect(response.status).toBe(200);

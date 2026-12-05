@@ -15,6 +15,7 @@ const db = require('../src/db');
 const { sign } = require('../src/middleware/jwt');
 const { requireAuth } = require('../src/middleware/auth');
 const authService = require('../src/services/auth.service');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.get('/private', requireAuth, (req, res) => res.status(200).json({ ok: true, role: req.authPayload.role }));
@@ -36,7 +37,7 @@ describe('account blocking', () => {
     db.query.mockResolvedValueOnce({ rows: [{ is_active: false }] });
     const token = sign({ role: 'customer', customerId: 'customer-1' });
 
-    const response = await request(app).get('/private').set('Authorization', `Bearer ${token}`);
+    const response = await request(app).get('/private').set(sessionHeaders(token));
 
     expect(response.status).toBe(403);
     expect(response.body.message).toContain('bloqueada');
@@ -46,7 +47,7 @@ describe('account blocking', () => {
     delete process.env.DATABASE_URL;
     const token = sign({ role: 'owner', ownerId: 'owner-1' });
 
-    const response = await request(app).get('/private').set('Authorization', `Bearer ${token}`);
+    const response = await request(app).get('/private').set(sessionHeaders(token));
 
     expect(response.status).toBe(503);
     expect(response.body.ok).toBe(false);
@@ -62,12 +63,13 @@ describe('account blocking', () => {
     expect(result).toMatchObject({ ok: false, status: 401, message: 'Credenciales inválidas' });
   });
 
-  test('does not refresh an existing token for a blocked owner', async () => {
+  test('denies a valid owner session when the owner account is blocked', async () => {
     db.query.mockResolvedValueOnce({ rows: [{ is_active: false }] });
-    const token = sign({ role: 'owner', ownerId: 'owner-1' }, '-1h');
+    const token = sign({ role: 'owner', ownerId: 'owner-1' });
 
-    const result = await authService.refreshAccessToken(token);
+    const response = await request(app).get('/private').set(sessionHeaders(token));
 
-    expect(result).toMatchObject({ ok: false, status: 401 });
+    expect(response.status).toBe(403);
+    expect(response.body.message).toContain('bloqueada');
   });
 });

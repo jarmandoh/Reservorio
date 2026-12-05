@@ -1,119 +1,68 @@
 'use strict';
 
 process.env.JWT_SECRET = 'test-secret';
-process.env.ADMIN_PIN = '1234';
-
-jest.mock('../src/db', () => ({ query: jest.fn() }));
 
 const request = require('supertest');
 const express = require('express');
-const db = require('../src/db');
 const authRoutes = require('../src/routes/auth.routes');
-const { sign } = require('../src/middleware/jwt');
+const sessionService = require('../src/services/session.service');
 
 const app = express();
 app.use(express.json());
 app.use('/api/auth', authRoutes);
 
-const freshToken = role => {
-  const payload = { role };
-  if (role === 'owner') payload.ownerId = 'owner-1';
-  if (role === 'customer') payload.customerId = 'customer-1';
-  return sign(payload, role === 'admin' ? '2h' : '8h');
-};
-
-beforeEach(() => {
-  process.env.DATABASE_URL = 'postgres://test';
-  db.query.mockReset().mockResolvedValue({ rows: [{ is_active: true }] });
-});
-
-describe('Auth API — POST /api/auth/refresh (renovación de sesión)', () => {
-  test('rechaza llamadas sin token', async () => {
-    const response = await request(app).post('/api/auth/refresh').send({});
-    expect(response.status).toBe(400);
-    expect(response.body.errors[0]).toContain('token requerido');
+describe('Auth API — renovación de sesión revocable', () => {
+  beforeEach(() => {
+    sessionService.refreshSession.mockReset().mockResolvedValue(null);
   });
 
-  test('rechaza un token inválido (firma corrupta)', async () => {
-    const tampered = 'aaaa.bbbb.cccc'.replace('b', 'x');
-    const response = await request(app).post('/api/auth/refresh').send({ token: tampered });
+  test('rechaza la renovación sin cookie de refresh y no acepta Bearer legacy', async () => {
+    const response = await request(app)
+      .post('/api/auth/refresh')
+      .set('Authorization', 'Bearer legacy-token')
+      .send({ token: 'legacy-token' });
+
     expect(response.status).toBe(401);
     expect(response.body.ok).toBe(false);
-    expect(response.body.message).toContain('Token inválido');
+    expect(response.body.data).toBeUndefined();
+    expect(sessionService.refreshSession).toHaveBeenCalledWith(null, undefined);
   });
 
-  test('rechaza un token con role desconocido', async () => {
-    const token = sign({ role: 'super-admin' }, '8h');
-    const response = await request(app).post('/api/auth/refresh').send({ token });
-    expect(response.status).toBe(401);
-    expect(response.body.message).toContain('Token inválido');
-  });
-
-  test('rechaza un token expirado fuera de la ventana de gracia', async () => {
-    const token = sign({ role: 'customer', customerId: 'customer-1' }, '-8h');
-    const response = await request(app).post('/api/auth/refresh').send({ token });
-    expect(response.status).toBe(401);
-    expect(response.body.message).toContain('Sesión expirada');
-  });
-
-  test('reemite admin dentro de la ventana de gracia conservando el rol', async () => {
-    const token = sign({ role: 'admin' }, '-1h');
-    const response = await request(app).post('/api/auth/refresh').send({ token });
-    expect(response.status).toBe(200);
-    expect(response.body.ok).toBe(true);
-    expect(response.body.data.token).toBeDefined();
-
-    const decoded = JSON.parse(Buffer.from(response.body.data.token.split('.')[1], 'base64').toString());
-    expect(decoded.role).toBe('admin');
-    expect(decoded.exp * 1000).toBeGreaterThan(Date.now());
-  });
-
-  test('reemite owner preservando su identidad', async () => {
+  test('rechaza refresh tokens inválidos y limpia las cookies', async () => {
     const response = await request(app)
       .post('/api/auth/refresh')
-      .send({ token: freshToken('owner') });
-    expect(response.status).toBe(200);
-
-    const decoded = JSON.parse(Buffer.from(response.body.data.token.split('.')[1], 'base64').toString());
-    expect(decoded.role).toBe('owner');
-    expect(decoded.ownerId).toBe('owner-1');
-  });
-
-  test('reemite customer preservando su identidad', async () => {
-    const response = await request(app)
-      .post('/api/auth/refresh')
-      .send({ token: freshToken('customer') });
-    expect(response.status).toBe(200);
-
-    const decoded = JSON.parse(Buffer.from(response.body.data.token.split('.')[1], 'base64').toString());
-    expect(decoded.role).toBe('customer');
-    expect(decoded.customerId).toBe('customer-1');
-  });
-
-  test('rechaza renovar una sesión de un usuario bloqueado', async () => {
-    db.query.mockResolvedValueOnce({ rows: [{ is_active: false }] });
-    const response = await request(app)
-      .post('/api/auth/refresh')
-      .send({ token: freshToken('customer') });
+      .set('Cookie', 'reservorio_refresh=invalid')
+      .set('X-Auth-Context', 'customer');
 
     expect(response.status).toBe(401);
-    expect(response.body.message).toContain('bloqueada');
-  });
-});
-
-describe('AuthService — refreshAccessToken', () => {
-  const authService = require('../src/services/auth.service');
-
-  test('devuelve 401 si el token no es un JWT válido', async () => {
-    const result = await authService.refreshAccessToken('no-es-un-jwt');
-    expect(result.ok).toBe(false);
-    expect(result.status).toBe(401);
+    expect(response.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringContaining('reservorio_access=')])
+    );
+    expect(sessionService.refreshSession).toHaveBeenCalledWith('invalid', 'customer');
   });
 
-  test('devuelve un token nuevo con expiración renovada', async () => {
-    const result = await authService.refreshAccessToken(freshToken('customer'));
-    expect(result.ok).toBe(true);
-    const decoded = JSON.parse(Buffer.from(result.data.token.split('.')[1], 'base64').toString());
-    expect(decoded.exp * 1000).toBeGreaterThan(Date.now() + 6 * 60 * 60 * 1000);
+  test('rota el refresh token y devuelve los contextos activos', async () => {
+    const session = {
+      accessToken: 'new-access-cookie',
+      refreshToken: 'f42a77a1-5600-4a2d-b6f7-23e1816e4432.' + 'x'.repeat(43),
+      refreshMaxAgeMs: 60_000,
+      contexts: [{ contextKey: 'customer', role: 'customer', customerId: 'customer-1' }],
+    };
+    sessionService.refreshSession.mockResolvedValue(session);
+
+    const response = await request(app)
+      .post('/api/auth/refresh')
+      .set('Cookie', 'reservorio_refresh=old-refresh-secret')
+      .set('X-Auth-Context', 'customer');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ ok: true, data: { contexts: session.contexts } });
+    expect(response.headers['set-cookie']).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('reservorio_access=new-access-cookie'),
+        expect.stringContaining('reservorio_refresh=f42a77a1-5600-4a2d-b6f7-23e1816e4432'),
+      ])
+    );
+    expect(sessionService.refreshSession).toHaveBeenCalledWith('old-refresh-secret', 'customer');
   });
 });

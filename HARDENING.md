@@ -1,6 +1,6 @@
 # Hardening de Reservorio — estado del proyecto
 
-**Revisado:** 2026-12-04
+**Revisado:** 2026-12-05
 **Alcance:** código, configuración versionada y CI del repositorio. La configuración de producción y las prácticas organizativas requieren verificación con sus responsables.
 
 Este documento es un inventario técnico; no acredita certificación SOC 2, ISO 27001 ni ISO 27701, ni constituye una auditoría completa.
@@ -9,12 +9,13 @@ Este documento es un inventario técnico; no acredita certificación SOC 2, ISO 
 
 ### Identidad y autorización
 
-- API Node.js/Express con PostgreSQL. El backend emite JWT HS256 tipo Bearer; también puede validar tokens de Supabase Auth cuando se configura su integración.
-- El login local de propietarios usa bcrypt; el PIN administrativo se compara con bcrypt. La emisión y las credenciales se configuran en backend, no en el frontend.
-- Hay middleware de autenticación y roles para administradores, propietarios, clientes y administradores de negocio. El acceso a negocios comprueba el identificador de negocio o la relación propietario-negocio.
-- Las cuentas de propietarios y clientes se revisan para confirmar que sigan activas al autenticar y al renovar sesiones.
-- `backend/db/init.sql` habilita y fuerza RLS en las tablas de aplicación. El contexto de rol e identidad se configura por conexión desde el backend. La eficacia real depende también de que el rol PostgreSQL de producción no sea superusuario ni tenga `BYPASSRLS`.
-- El endpoint de renovación no implementa rotación de refresh tokens: acepta un JWT de acceso expirado dentro de `REFRESH_GRACE` (6 horas por defecto) y vuelve a emitirlo. No hay revocación individual del token por servidor.
+- Supabase Auth se conserva como proveedor de identidad para las cuentas vinculadas. El JWT de Supabase solo se canjea en `/api/auth/session`; las rutas protegidas usan sesiones de Reservorio.
+- Las rutas locales de administrador, propietario, negocio y cliente también crean sesiones de Reservorio. El login de propietarios usa bcrypt y el PIN administrativo se compara con bcrypt.
+- Las rutas protegidas exigen la cookie de acceso `HttpOnly` y `X-Auth-Context`; el backend rechaza autenticación Bearer legacy. El acceso de 15 minutos es un JWT HS256 ligado a una sesión PostgreSQL activa y a un contexto autorizado.
+- La cookie de refresh contiene un secreto opaco; PostgreSQL solo almacena su hash. La renovación rota el secreto de un solo uso y revoca la sesión si detecta replay. Una sesión puede contener contextos simultáneos de admin, propietario, cliente y negocio.
+- Las cookies usan `SameSite=Lax`, `HttpOnly` y `Secure` en producción. Las operaciones inseguras que incluyen cookies requieren un `Origin` permitido; CORS permite credenciales y los encabezados de contexto necesarios.
+- Las cuentas de propietarios y clientes se comprueban en cada solicitud protegida. Los contextos de admin/negocio tienen 12 horas de inactividad y un máximo de 24 horas; propietarios/clientes, 7 días de inactividad y 30 días de duración máxima.
+- `backend/db/init.sql` habilita y fuerza RLS en las tablas de aplicación y de sesiones. El contexto de rol e identidad se configura por conexión desde el backend. Las claves idempotentes de pagos se limitan a reservas accesibles por el cliente o negocio. La eficacia real depende también de que el rol PostgreSQL desplegado no sea superusuario ni tenga `BYPASSRLS`.
 
 ### Validación y abuso de solicitudes
 
@@ -40,9 +41,10 @@ Este documento es un inventario técnico; no acredita certificación SOC 2, ISO 
 
 ### Pruebas y dependencias
 
-- La CI ejecuta pruebas backend, incluida una suite con PostgreSQL, pruebas y compilación del frontend, y pruebas Playwright.
+- La CI ejecuta pruebas backend, incluida una suite con PostgreSQL, pruebas y compilación del frontend, y pruebas Playwright. La suite PostgreSQL cubre sesiones con múltiples contextos, rotación/replay, RLS y flujos reales de reservas y pagos.
 - La CI ejecuta `pnpm audit --audit-level=moderate` mediante `pnpm run security:check`.
 - La CI usa credenciales separadas para migraciones y ejecución; las pruebas RLS usan un rol de aplicación `NOSUPERUSER NOBYPASSRLS` y comprueban aislamiento entre negocios y clientes.
+- Validación local del 2026-12-05: 46/46 suites backend y 239/239 pruebas con integración activada contra PostgreSQL 16 desechable; 89/89 pruebas frontend y compilación correctas. El build aún reporta presupuestos de bundles excedidos.
 
 ## 2. Riesgos y pendientes técnicos
 
@@ -54,10 +56,11 @@ Este documento es un inventario técnico; no acredita certificación SOC 2, ISO 
 
 ### Autenticación y sesiones
 
-- [ ] **Completar la migración a cookies de sesión seguras o retirar el prototipo.** El flujo activo del frontend sigue enviando JWT Bearer obtenidos de Web Storage (`sessionStorage`/`localStorage`). Los helpers de cookies/sesión no están conectados al montaje de Express ni al flujo de autenticación; además, JavaScript no puede establecer el atributo `HttpOnly` mediante `document.cookie`.
-- [ ] **Reemplazar la renovación deslizante por un diseño de sesiones revocables.** Usar refresh tokens separados, rotación y revocación del lado servidor; revisar la ventana actual que permite renovar un JWT expirado durante varias horas.
+- [x] **Migrar a cookies de sesión seguras y sesiones revocables.** Las rutas de autenticación emiten cookies HttpOnly; las rutas protegidas validan sesión y contexto contra PostgreSQL, y Bearer legacy queda rechazado.
+- [x] **Reemplazar la renovación deslizante.** El refresh opaco se rota, se guarda como hash y un token consumido en replay revoca la sesión. La migración no mantiene una ventana para renovar JWT expirados.
 - [ ] **Definir rotación y revocación de claves JWT.** La validación de producción exige `JWT_SECRET` de al menos 32 caracteres, pero el esquema actual no mantiene claves anteriores ni revoca tokens emitidos individualmente.
 - [ ] **Evaluar MFA para cuentas administrativas y propietarias.**
+- [ ] **Programar una purga periódica de sesiones vencidas/revocadas.** Actualmente la limpieza es oportunista al crear sesiones.
 
 ### Datos, monitoreo y proceso
 
@@ -81,6 +84,6 @@ Este documento es un inventario técnico; no acredita certificación SOC 2, ISO 
 
 - Backend y middleware: `backend/src/index.js`, `backend/src/middleware/auth.js`, `backend/src/middleware/jwt.js`, `backend/src/middleware/validation.js`.
 - Roles y políticas RLS: `backend/src/db.js`, `backend/src/db-context.js`, `backend/db/init.sql`.
-- Sesiones/cookies en estado de prototipo: `backend/src/middleware/secure-cookie.js`, `backend/src/services/auth-cookie.service.js`, `frontend/src/app/core/services/cookie-auth.service.ts`.
+- Sesiones/cookies: `backend/src/services/session.service.js`, `backend/src/middleware/auth.js`, `backend/src/routes/auth.routes.js`, `frontend/src/app/core/services/auth.service.ts`, `frontend/src/app/core/services/supabase-auth.service.ts`.
 - CI y configuración de despliegue: `.github/workflows/ci.yml`, `.env.production.example`, `frontend/nginx.conf`, `deploy/reservorio-backend.service`.
 - Backups y simulacros: `backend/scripts/backup.sh`, `backend/scripts/backup-offsite.sh`, `backend/scripts/restore.sh`, `docs/RESTORE_DRILL.md`.

@@ -1129,7 +1129,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
           .subscribe(customer => {
             if (customer?.name) this.customerName.set(customer.name);
             else {
-              const payload = this.auth.decodeToken(token) as { customerId?: string } | null;
+              const payload = this.auth.getCustomerPayload();
               this.customerName.set(payload?.customerId ? 'Usuario' : 'Mi cuenta');
             }
           });
@@ -1146,7 +1146,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
           });
       }
     } else {
-      // Busca token de negocio (business-admin)
+      // Busca el contexto de negocio activo.
       try {
         let businessId: string | null = null;
         for (let i = 0; i < sessionStorage.length; i++) {

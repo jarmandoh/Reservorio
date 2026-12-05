@@ -21,13 +21,16 @@ describe('JWT hardening', () => {
   });
 });
 
-describe('requireAuth rejects forged algorithm tokens', () => {
+describe('requireAuth rejects forged session cookie tokens', () => {
   const app = express();
   app.get('/protected', requireAuth, (_req, res) => res.status(200).json({ ok: true }));
 
   test('returns 401 for a token signed with HS512', async () => {
     const token = jwt.sign({ role: 'admin' }, process.env.JWT_SECRET, { algorithm: 'HS512' });
-    const response = await request(app).get('/protected').set('Authorization', `Bearer ${token}`);
+    const response = await request(app)
+      .get('/protected')
+      .set('Cookie', `reservorio_access=${token}`)
+      .set('X-Auth-Context', 'admin');
     expect(response.status).toBe(401);
     expect(response.body.ok).toBe(false);
   });

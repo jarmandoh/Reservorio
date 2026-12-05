@@ -9,6 +9,7 @@ import { SupabaseAuthService } from './supabase-auth.service';
 describe('AuthService auth flows', () => {
   let service: AuthService;
   let loginOwnerSpy: ReturnType<typeof vi.fn>;
+  let exchangeSessionSpy: ReturnType<typeof vi.fn>;
   let api: ApiService;
   let supabaseAuth: {
     enabled: boolean;
@@ -19,8 +20,13 @@ describe('AuthService auth flows', () => {
 
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
     loginOwnerSpy = vi.fn();
-    api = { loginOwner: loginOwnerSpy } as unknown as ApiService;
+    exchangeSessionSpy = vi.fn();
+    api = {
+      loginOwner: loginOwnerSpy,
+      exchangeSupabaseSession: exchangeSessionSpy,
+    } as unknown as ApiService;
     supabaseAuth = {
       enabled: false,
       accessToken: signal<string | null>(null),
@@ -37,25 +43,27 @@ describe('AuthService auth flows', () => {
     });
   });
 
-  it('stores the owner token after a successful login', () => {
+  it('stores only the owner context after a successful login', () => {
     service = TestBed.inject(AuthService);
-    loginOwnerSpy.mockReturnValue(of({ data: { token: 'owner-token' } } as any));
+    const contexts = [{ contextKey: 'owner', role: 'owner', ownerId: 'owner-1' }];
+    loginOwnerSpy.mockReturnValue(of({ data: { context: contexts[0], contexts }, ok: true, status: 200 } as any));
 
     service.loginOwner('owner@example.com', 'secret123').subscribe();
 
-    expect(sessionStorage.getItem('reservorio_owner_jwt')).toBe('owner-token');
+    expect(sessionStorage.getItem('reservorio_owner_jwt')).toBe('owner');
+    expect(localStorage.getItem('reservorio_session_contexts')).toContain('owner-1');
   });
 
-  it('returns an unexpired stored owner token', () => {
-    const token = createToken(Date.now() / 1000 + 60);
-    sessionStorage.setItem('reservorio_owner_jwt', token);
+  it('purges an owner bearer token left by the legacy client', () => {
+    sessionStorage.setItem('reservorio_owner_jwt', createToken(Date.now() / 1000 + 60));
     service = TestBed.inject(AuthService);
 
-    expect(service.getOwnerToken()).toBe(token);
+    expect(service.getOwnerToken()).toBeNull();
+    expect(sessionStorage.getItem('reservorio_owner_jwt')).toBeNull();
   });
 
-  it('removes an expired customer token from local storage', () => {
-    localStorage.setItem('reservorio_customer_jwt', createToken(Date.now() / 1000 - 60));
+  it('removes a customer bearer token left by the legacy client', () => {
+    localStorage.setItem('reservorio_customer_jwt', createToken(Date.now() / 1000 + 60));
     service = TestBed.inject(AuthService);
 
     expect(service.getCustomerToken()).toBeNull();
@@ -63,7 +71,7 @@ describe('AuthService auth flows', () => {
   });
 
   it('clears a previous owner token and propagates login errors', () => {
-    sessionStorage.setItem('reservorio_owner_jwt', createToken(Date.now() / 1000 + 60));
+    sessionStorage.setItem('reservorio_owner_jwt', 'owner');
     service = TestBed.inject(AuthService);
     const loginError = new Error('Credenciales incorrectas');
     loginOwnerSpy.mockReturnValue(throwError(() => loginError));
@@ -75,35 +83,34 @@ describe('AuthService auth flows', () => {
     expect(errorHandler).toHaveBeenCalledWith(loginError);
   });
 
-  it('keeps the stored owner session until Supabase restores its persisted session', () => {
-    const storedToken = createSupabaseToken(Date.now() / 1000 + 60);
-    const refreshedToken = createSupabaseToken(Date.now() / 1000 + 120);
-    sessionStorage.setItem('reservorio_owner_jwt', storedToken);
-    supabaseAuth.initialized.set(false);
-
+  it('exchanges the Supabase token and stores only backend context metadata', async () => {
+    supabaseAuth.enabled = true;
+    supabaseAuth.signInWithPassword.mockResolvedValue({
+      data: { session: { access_token: 'provider-secret-token' } },
+      error: null,
+    });
+    exchangeSessionSpy.mockReturnValue(
+      of({
+        data: {
+          context: { contextKey: 'owner', role: 'owner', ownerId: 'owner-1' },
+          contexts: [{ contextKey: 'owner', role: 'owner', ownerId: 'owner-1' }],
+        },
+      })
+    );
     service = TestBed.inject(AuthService);
-    TestBed.flushEffects();
 
-    expect(sessionStorage.getItem('reservorio_owner_jwt')).toBe(storedToken);
+    await firstValueFrom(service.loginWithPassword('ana@example.com', 'password123', 'owner'));
 
-    supabaseAuth.accessToken.set(refreshedToken);
-    supabaseAuth.initialized.set(true);
-    TestBed.flushEffects();
-
-    expect(sessionStorage.getItem('reservorio_owner_jwt')).toBe(refreshedToken);
+    expect(exchangeSessionSpy).toHaveBeenCalledWith('provider-secret-token', 'owner');
+    expect(sessionStorage.getItem('reservorio_owner_jwt')).toBe('owner');
+    expect(localStorage.getItem('reservorio_session_contexts')).not.toContain('provider-secret-token');
+    expect(service.getOwnerPayload()?.ownerId).toBe('owner-1');
   });
 
-  it('clears a Supabase-backed owner token after initialization confirms there is no session', () => {
+  it('purges a Supabase bearer token instead of restoring it from browser storage', () => {
     const storedToken = createSupabaseToken(Date.now() / 1000 + 60);
     sessionStorage.setItem('reservorio_owner_jwt', storedToken);
-    supabaseAuth.initialized.set(false);
-
     service = TestBed.inject(AuthService);
-    TestBed.flushEffects();
-    expect(sessionStorage.getItem('reservorio_owner_jwt')).toBe(storedToken);
-
-    supabaseAuth.initialized.set(true);
-    TestBed.flushEffects();
 
     expect(sessionStorage.getItem('reservorio_owner_jwt')).toBeNull();
   });

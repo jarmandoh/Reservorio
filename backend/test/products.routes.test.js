@@ -9,6 +9,7 @@ jest.mock('../src/db', () => ({ query: jest.fn() }));
 const db = require('../src/db');
 const { sign } = require('../src/middleware/jwt');
 const { router: productsRoutes, createSignature } = require('../src/routes/products.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use(express.json());
@@ -60,7 +61,7 @@ describe('Products routes', () => {
   test('signs an upload for the authenticated business without returning its secret', async () => {
     const response = await request(app)
       .post(`/api/businesses/${businessId}/products/image-signature`)
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ assetType: 'product' });
 
     expect(response.status).toBe(200);
@@ -82,7 +83,7 @@ describe('Products routes', () => {
 
     const response = await request(app)
       .post(`/api/businesses/${businessId}/products`)
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send(uploadedProduct);
 
     expect(response.status).toBe(201);

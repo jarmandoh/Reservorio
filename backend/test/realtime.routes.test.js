@@ -12,6 +12,7 @@ jest.mock('../src/db', () => ({ query: jest.fn() }));
 const db = require('../src/db');
 const realtimeRoutes = require('../src/routes/realtime.routes');
 const realtimeService = require('../src/services/realtime.service');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use('/api/realtime', realtimeRoutes);
@@ -30,9 +31,7 @@ describe('Realtime access control', () => {
 
   test('rejects users without access to the requested business', async () => {
     const token = jwt.sign({ role: 'business-admin', businessId: 'business-2' }, 'test-secret');
-    const response = await request(app)
-      .get('/api/realtime/stream?businessId=business-1')
-      .set('Authorization', `Bearer ${token}`);
+    const response = await request(app).get('/api/realtime/stream?businessId=business-1').set(sessionHeaders(token));
 
     expect(response.status).toBe(403);
     expect(db.query).not.toHaveBeenCalled();

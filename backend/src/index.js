@@ -184,8 +184,7 @@ app.use(
 
 // ── CORS ────────────────────────────────────────────────────────────────────
 const allowedOrigins = (
-  process.env.CORS_ORIGINS ||
-  'http://localhost:4200,http://localhost:3000,http://localhost:85323,http://localhot:54322, http://localhost:*'
+  process.env.CORS_ORIGINS || 'http://localhost:4200,http://localhost:3000,http://127.0.0.1:4200,http://127.0.0.1:3000'
 )
   .split(',')
   .map(o => o.trim());
@@ -198,7 +197,8 @@ app.use(
       cb(new Error(`CORS: origen no permitido → ${origin}`));
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Auth-Context', 'X-Request-Id', 'Idempotency-Key'],
+    credentials: true,
     exposedHeaders: [
       'Retry-After',
       'RateLimit',
@@ -209,6 +209,22 @@ app.use(
     ],
   })
 );
+
+app.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+
+  const cookies = String(req.headers.cookie || '')
+    .split(';')
+    .map(cookie => cookie.trim().split('=', 1)[0]);
+  const hasSessionCookie = cookies.includes('reservorio_access') || cookies.includes('reservorio_refresh');
+  if (!hasSessionCookie) return next();
+
+  const origin = req.get('Origin');
+  if (!origin || !allowedOrigins.includes(origin)) {
+    return res.status(403).json({ ok: false, message: 'Origen no permitido para una solicitud autenticada.' });
+  }
+  return next();
+});
 
 // ── Rate limiting ────────────────────────────────────────────────────────────
 const rateLimitMax = Number.isInteger(Number(process.env.RATE_LIMIT_MAX)) ? Number(process.env.RATE_LIMIT_MAX) : 60;
@@ -281,7 +297,7 @@ app.use((req, res, next) => {
       const labels = { method: req.method, route, status: String(res.statusCode) };
       httpRequestsTotal.inc(labels);
       httpRequestDuration.observe(labels, durationMs / 1000);
-    } catch { }
+    } catch {}
 
     const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
     logger[level](
@@ -460,7 +476,7 @@ function setupGracefulShutdown(server) {
     if (reminderIntervalRef) {
       try {
         clearInterval(reminderIntervalRef);
-      } catch { }
+      } catch {}
       reminderIntervalRef = null;
     }
     if (idempotencyCleanupIntervalRef) {

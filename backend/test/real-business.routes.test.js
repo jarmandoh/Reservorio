@@ -31,6 +31,8 @@ const express = require('express');
 const db = require('../src/db');
 const { runWithRlsContext } = require('../src/db-context');
 const { sign } = require('../src/middleware/jwt');
+const idempotency = require('../src/services/idempotency.service');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const customersRoutes = require('../src/routes/customers.routes');
 const bookingsRoutes = require('../src/routes/bookings.routes');
@@ -67,12 +69,17 @@ async function resetDb() {
 
 async function seed() {
   await runWithRlsContext({ role: 'admin' }, async () => {
-    await db.query('INSERT INTO businesses (id, name, category, pin_hash) VALUES ($1, $2, $3, $4)', [
-      BUSINESS_ID,
-      'Negocio IT',
-      'Tecnología',
-      '$2a$10$sin-usar-en-tests',
-    ]);
+    await db.query(
+      'INSERT INTO businesses (id, name, category, reservations_enabled, pin_hash) VALUES ($1, $2, $3, true, $4)',
+      [BUSINESS_ID, 'Negocio IT', 'Tecnología', '$2a$10$sin-usar-en-tests']
+    );
+    await db.query(
+      `INSERT INTO business_subscriptions (
+         business_id, plan_id, commitment_months, monthly_amount, discount_percent,
+         status, current_period_start, current_period_end
+       ) VALUES ($1, 'monthly', 1, 0, 0, 'active', now(), now() + interval '30 days')`,
+      [BUSINESS_ID]
+    );
     await db.query('INSERT INTO customers (id, name, email, phone) VALUES ($1, $2, $3, $4)', [
       CUSTOMER_ID,
       'Cliente IT',
@@ -112,10 +119,7 @@ maybeDescribe('Integración con PostgreSQL real', () => {
   });
 
   test('POST /api/bookings crea la reserva y persiste su notificación', async () => {
-    const res = await request(app)
-      .post('/api/bookings')
-      .set('Authorization', `Bearer ${customerToken}`)
-      .send(bookingPayload);
+    const res = await request(app).post('/api/bookings').set(sessionHeaders(customerToken)).send(bookingPayload);
 
     expect(res.status).toBe(201);
     expect(res.body.ok).toBe(true);
@@ -124,7 +128,7 @@ maybeDescribe('Integración con PostgreSQL real', () => {
 
     const notifications = await request(app)
       .get('/api/notifications')
-      .set('Authorization', `Bearer ${businessToken}`)
+      .set(sessionHeaders(businessToken))
       .query({ businessId: BUSINESS_ID, bookingId: res.body.data.id });
 
     expect(notifications.status).toBe(200);
@@ -167,15 +171,12 @@ maybeDescribe('Integración con PostgreSQL real', () => {
   });
 
   test('el índice único real rechaza una doble reserva en la misma franja (bug #2)', async () => {
-    const first = await request(app)
-      .post('/api/bookings')
-      .set('Authorization', `Bearer ${customerToken}`)
-      .send(bookingPayload);
+    const first = await request(app).post('/api/bookings').set(sessionHeaders(customerToken)).send(bookingPayload);
     expect(first.status).toBe(201);
 
     const second = await request(app)
       .post('/api/bookings')
-      .set('Authorization', `Bearer ${customerToken}`)
+      .set(sessionHeaders(customerToken))
       .send({
         ...bookingPayload,
         customerId: 'cliente-it',
@@ -187,17 +188,27 @@ maybeDescribe('Integración con PostgreSQL real', () => {
     expect(second.body.message).toContain('no disponible');
   });
 
+  test('RLS impide a otro negocio reclamar idempotencia para una reserva ajena', async () => {
+    const booking = await request(app).post('/api/bookings').set(sessionHeaders(customerToken)).send(bookingPayload);
+    expect(booking.status).toBe(201);
+
+    await expect(
+      runWithRlsContext({ role: 'business-admin', businessId: 'otro-negocio' }, () =>
+        idempotency.claim(`payment-create:${booking.body.data.id}`, 'other-business-payment', {
+          bookingId: booking.body.data.id,
+        })
+      )
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+
   test('confirmar un pago actualiza el booking a confirmed y notifica payment_received (bug #3)', async () => {
-    const booking = await request(app)
-      .post('/api/bookings')
-      .set('Authorization', `Bearer ${customerToken}`)
-      .send(bookingPayload);
+    const booking = await request(app).post('/api/bookings').set(sessionHeaders(customerToken)).send(bookingPayload);
     expect(booking.status).toBe(201);
     const bookingId = booking.body.data.id;
 
     const payment = await request(app)
       .post('/api/payments')
-      .set('Authorization', `Bearer ${businessToken}`)
+      .set(sessionHeaders(businessToken))
       .set('Idempotency-Key', 'integration-payment-create')
       .send({
         bookingId,
@@ -214,7 +225,7 @@ maybeDescribe('Integración con PostgreSQL real', () => {
 
     const confirm = await request(app)
       .patch(`/api/payments/${paymentId}`)
-      .set('Authorization', `Bearer ${businessToken}`)
+      .set(sessionHeaders(businessToken))
       .send({ status: 'paid' });
 
     expect(confirm.status).toBe(200);
@@ -227,7 +238,7 @@ maybeDescribe('Integración con PostgreSQL real', () => {
 
     const notifications = await request(app)
       .get('/api/notifications')
-      .set('Authorization', `Bearer ${businessToken}`)
+      .set(sessionHeaders(businessToken))
       .query({ businessId: BUSINESS_ID, bookingId });
 
     expect(notifications.body.data.some(n => n.type === 'payment_received')).toBe(true);

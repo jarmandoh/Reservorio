@@ -12,6 +12,7 @@ jest.mock('../src/services/syncService', () => ({ syncInBackground: jest.fn() })
 const db = require('../src/db');
 const { sign } = require('../src/middleware/jwt');
 const businessesRoutes = require('../src/routes/businesses.routes');
+const { sessionHeaders } = require('./helpers/session-auth');
 
 const app = express();
 app.use(express.json());
@@ -26,7 +27,7 @@ describe('Businesses routes', () => {
     const response = await request(app).get('/api/businesses/all');
     expect(response.status).toBe(401);
     expect(response.body.ok).toBe(false);
-    expect(response.body.message).toContain('Token requerido');
+    expect(response.body.message).toContain('Sesión y contexto');
   });
 
   test('GET /api/businesses rejects invalid public directory filters', async () => {
@@ -47,7 +48,7 @@ describe('Businesses routes', () => {
 
   test('POST /api/businesses requires a profession for onsite service providers', async () => {
     const token = sign({ role: 'admin' });
-    const response = await request(app).post('/api/businesses').set('Authorization', `Bearer ${token}`).send({
+    const response = await request(app).post('/api/businesses').set(sessionHeaders(token)).send({
       name: 'Servicio eléctrico',
       category: 'Servicios',
       businessType: 'onsite_service',
@@ -80,7 +81,7 @@ describe('Businesses routes', () => {
       ],
     });
 
-    const response = await request(app).get('/api/businesses/all').set('Authorization', `Bearer ${token}`);
+    const response = await request(app).get('/api/businesses/all').set(sessionHeaders(token));
 
     expect(response.status).toBe(200);
     expect(response.body.ok).toBe(true);
@@ -94,7 +95,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .post('/api/businesses/negocio1/services')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ nombre: 'Corte de cabello' });
 
     expect(response.status).toBe(201);
@@ -135,7 +136,7 @@ describe('Businesses routes', () => {
 
     await request(app)
       .put('/api/businesses/negocio1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ name: 'Negocio', rating: 5, reviews: 999 });
 
     const updateCall = db.query.mock.calls.find(c => c[0] && String(c[0]).includes('UPDATE businesses'));
@@ -149,7 +150,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .patch('/api/businesses/negocio1/verify')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ verified: true });
 
     expect(response.status).toBe(403);
@@ -161,7 +162,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .patch('/api/businesses/negocio1/verify')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ verified: true });
 
     expect(response.status).toBe(200);
@@ -225,7 +226,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .patch('/api/businesses/negocio1/reservation-settings')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ reservationsEnabled: true, paymentRequired: false });
 
     expect(response.status).toBe(409);
@@ -245,7 +246,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .patch('/api/businesses/negocio1/reservation-settings')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ reservationsEnabled: true, paymentRequired: true });
 
     expect(response.status).toBe(200);
@@ -262,7 +263,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .patch('/api/businesses/negocio1/reservation-settings')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ reservationsEnabled: true, paymentRequired: true });
 
     expect(response.status).toBe(409);
@@ -276,7 +277,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .post('/api/businesses/negocio1/reservations')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ franja: '10:00', cliente: 'Cliente', telefono: '123456789' });
 
     expect(response.status).toBe(404);
@@ -290,7 +291,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .post('/api/businesses/negocio1/checkout')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ franja: '10:00', cliente: 'Cliente', telefono: '123456789' });
 
     expect(response.status).toBe(404);
@@ -304,7 +305,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .put('/api/businesses/negocio1/reservations/1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ disponibilidad: 'Cancelado' });
 
     expect(response.status).toBe(200);
@@ -320,7 +321,7 @@ describe('Businesses routes', () => {
 
     const response = await request(app)
       .put('/api/businesses/negocio1/reservations/1')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ disponibilidad: 'NO_EXISTE' });
 
     expect(response.status).toBe(400);
@@ -330,7 +331,7 @@ describe('Businesses routes', () => {
     const token = sign({ role: 'customer', customerId: 'c1' });
     const response = await request(app)
       .post('/api/businesses/negocio1/checkout')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ franja: '10:00', cliente: 'Ana' });
 
     expect(response.status).toBe(400);
@@ -340,7 +341,7 @@ describe('Businesses routes', () => {
     const token = sign({ role: 'customer', customerId: 'c1' });
     const response = await request(app)
       .post('/api/businesses/negocio1/checkout')
-      .set('Authorization', `Bearer ${token}`)
+      .set(sessionHeaders(token))
       .send({ franja: '10:00', cliente: 'Ana', telefono: '600000000', email: 'no-es-email' });
 
     expect(response.status).toBe(400);

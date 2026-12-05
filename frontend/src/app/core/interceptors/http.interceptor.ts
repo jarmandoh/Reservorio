@@ -3,58 +3,9 @@ import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, throwError } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { StorageService } from '../services/storage.service';
 import { ToastService } from '../services/toast.service';
 import { AuthService } from '../services/auth.service';
 import { SessionStore } from '../state/session.store';
-import { SupabaseAuthService } from '../services/supabase-auth.service';
-
-function isTokenValid(token: string | null): boolean {
-  if (!token) return false;
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return false;
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-    const data = JSON.parse(atob(padded));
-    return typeof data?.exp === 'number' && data.exp * 1000 > Date.now();
-  } catch {
-    return false;
-  }
-}
-
-function decodePayload(token: string | null): Record<string, unknown> | null {
-  if (!token) return null;
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-    return JSON.parse(atob(padded));
-  } catch {
-    return null;
-  }
-}
-
-function getActiveToken(storage: StorageService, url: string): string | null {
-  // Si la URL contiene /businesses/<id>, prioriza el token de ese negocio
-  const match = url.match(/\/businesses\/([^\/?#]+)/);
-  if (match) {
-    const bizToken = storage.getItem(`negocio_jwt_${match[1]}`);
-    if (isTokenValid(bizToken)) return bizToken;
-  }
-
-  const admin = storage.getItem('reservorio_admin_jwt');
-  if (isTokenValid(admin)) return admin;
-
-  const owner = storage.getItem('reservorio_owner_jwt');
-  if (isTokenValid(owner)) return owner;
-
-  const customer = storage.getItem('reservorio_customer_jwt', 'local');
-  if (isTokenValid(customer)) return customer;
-
-  return null;
-}
 
 /** Segundos que el usuario debe esperar tras un 429, si el backend los informa. */
 export function retryAfterSeconds(err: HttpErrorResponse): number | null {
@@ -93,19 +44,22 @@ export function formatRetryWait(seconds: number): string {
 }
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
-  const storage = inject(StorageService);
-  const supabase = inject(SupabaseAuthService);
+  const auth = inject(AuthService);
 
   // Solo para llamadas a la API
   const isApi = req.url.startsWith(environment.apiUrl) || req.url.startsWith('/api');
   if (isApi) {
-    // Inyecta Authorization si no existe y hay token disponible
-    if (!req.headers.has('Authorization')) {
-      const token = getActiveToken(storage, req.url) ?? supabase.accessToken();
-      if (token) {
-        req = req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
-      }
+    const isSessionExchange = req.url.includes('/auth/session');
+    if (!isSessionExchange && req.headers.has('Authorization')) {
+      req = req.clone({ headers: req.headers.delete('Authorization') });
     }
+
+    const contextKey = auth.getActiveContextKey();
+    if (contextKey && !req.headers.has('X-Auth-Context') && !isSessionExchange) {
+      req = req.clone({ setHeaders: { 'X-Auth-Context': contextKey } });
+    }
+
+    req = req.clone({ withCredentials: true });
 
     // Propaga/correlaciona X-Request-Id si no existe
     if (!req.headers.has('X-Request-Id')) {
@@ -122,23 +76,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
 
 let handlingSessionExpiry = false;
 
-function hasAnyRawToken(storage: StorageService): boolean {
-  try {
-    if (storage.getItem('reservorio_admin_jwt') || storage.getItem('reservorio_owner_jwt')) return true;
-    if (storage.getItem('reservorio_customer_jwt', 'local')) return true;
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i);
-      if (k?.startsWith('negocio_jwt_') && storage.getItem(k)) return true;
-    }
-  } catch {
-    // ignore
-  }
-  return false;
-}
-
 function isLoginAttempt(url: string): boolean {
   // Endpoints donde 401 significa credenciales inválidas, no sesión expirada
-  if (url.includes('/auth/me')) return true; // sync interno: no disparar flujo de expiración
+  if (url.includes('/auth/me') || url.includes('/auth/session')) return true;
   return (
     url.includes('/auth/admin') ||
     url.includes('/auth/owner/login') ||
@@ -196,7 +136,6 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
   const toast = inject(ToastService);
   const auth = inject(AuthService);
   const sessionStore = inject(SessionStore);
-  const storage = inject(StorageService);
 
   return next(req).pipe(
     catchError((err: unknown) => {
@@ -210,52 +149,26 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
           const shouldCloseSession = isRefresh || !isLogin;
 
           if (shouldCloseSession) {
-            // Solo actuar si había alguna sesión almacenada o token enviado
-            const hasRawSession = hasAnyRawToken(storage);
-            const sentTokenEarly = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') || null;
-            if (!hasRawSession && !sentTokenEarly) {
-              // 401 sin sesión previa (acceso anónimo a recurso protegido) -> no cerrar sesión ni toastear como expiración
+            const contextKey = req.headers.get('X-Auth-Context') || auth.getActiveContextKey();
+            if (!contextKey) {
+              if (auth.hasStoredContexts()) {
+                auth.clearAllAuthTokens();
+                sessionStore.reset();
+              }
               return throwError(() => err);
             }
 
-            const sentToken = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '') || null;
-            const payload = decodePayload(sentToken);
-            const requestUrl = req.url;
-            const isCustomerRequest = /\/customers(?:\/|$)/.test(requestUrl);
-            const role = (payload?.['role'] as string) || (isCustomerRequest ? 'customer' : null);
-            const businessId = (payload?.['businessId'] as string) || null;
-            let purgedCount = 0;
-
-            // La limpieza debe ocurrir en cada 401, incluso si otra respuesta
-            // activó el limitador de navegación. De lo contrario el token aún
-            // válido localmente puede hacer que login vuelva a abrir history.
-            if (sentToken) {
-              if (role === 'admin') auth.clearAdminToken();
-              else if (role === 'owner') auth.clearOwnerToken();
-              else if (role === 'customer') auth.clearCustomerToken();
-              else if (role === 'business-admin' && businessId) auth.clearBusinessToken(businessId);
-              else if (!isTokenValid(sentToken)) {
-                auth.clearAllAuthTokens();
-                purgedCount = 1;
-              }
-            } else {
-              purgedCount = auth.purgeInvalidTokens().length;
-            }
-
-            // Asegura que cualquier token expirado remanente se elimine.
-            purgedCount += auth.purgeInvalidTokens().length;
-
-            // Si no hay sesión activa tras la purga, resetea el store por seguridad.
-            try {
-              const hasAdmin = !!auth.getAdminToken();
-              const hasOwner = !!auth.getOwnerToken();
-              const hasCustomer = !!auth.getCustomerToken();
-              if (!hasAdmin && !hasOwner && !hasCustomer) {
-                sessionStore.reset();
-              }
-            } catch {
-              // ignore
-            }
+            const role =
+              contextKey === 'admin'
+                ? 'admin'
+                : contextKey === 'owner'
+                  ? 'owner'
+                  : contextKey === 'customer'
+                    ? 'customer'
+                    : 'business-admin';
+            const businessId = contextKey.startsWith('business:') ? contextKey.slice('business:'.length) : undefined;
+            if (contextKey) auth.clearContext(contextKey);
+            if (!auth.hasStoredContexts()) sessionStore.reset();
 
             // Evita navegación y toast duplicados si varias peticiones responden 401.
             if (!handlingSessionExpiry) {
@@ -263,11 +176,6 @@ export const errorInterceptor: HttpInterceptorFn = (req, next) => {
               setTimeout(() => (handlingSessionExpiry = false), 2000);
 
               // Solo mostrar toast si realmente había sesión que cerrar.
-              const hadSession = !!sentToken || purgedCount > 0 || hasRawSession;
-              if (!hadSession) {
-                return throwError(() => err);
-              }
-
               const redirect = getRedirectForExpiry(router, role || undefined, businessId || undefined);
               const message =
                 err.error?.message || 'Token inválido o expirado. Sesión cerrada, vuelve a iniciar sesión.';

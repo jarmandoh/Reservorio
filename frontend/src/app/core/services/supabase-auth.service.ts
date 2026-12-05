@@ -15,10 +15,11 @@ export class SupabaseAuthService {
     environment.supabaseUrl && environment.supabasePublishableKey
       ? createClient(environment.supabaseUrl, environment.supabasePublishableKey, {
           auth: {
-            persistSession: true,
-            autoRefreshToken: true,
+            persistSession: false,
+            autoRefreshToken: false,
             detectSessionInUrl: true,
             flowType: 'pkce',
+            storage: typeof sessionStorage === 'undefined' ? undefined : sessionStorage,
           },
         })
       : null;
