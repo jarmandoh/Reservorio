@@ -57,7 +57,7 @@ router.post(
       const result = await authService.authenticateAdmin(pin);
       return await sendAuthResult(req, res, result);
     } catch (error) {
-      logger.error('Error en autenticación admin:', error);
+      logger.error({ err: error }, 'Error en autenticación admin');
       return res.status(500).json({ ok: false, message: 'Server error' });
     }
   }

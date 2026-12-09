@@ -77,12 +77,12 @@ async function createBooking(payload = {}) {
          FROM businesses b
         WHERE b.id = $1
           AND b.active
-          AND EXISTS (
+           AND (b.legacy_public_access OR EXISTS (
             SELECT 1 FROM business_subscriptions s
              WHERE s.business_id = b.id
                AND s.status = 'active'
                AND s.current_period_end > now()
-          )`,
+           ))`,
       [providerId]
     );
     if (!providerCheck.rows.length) {

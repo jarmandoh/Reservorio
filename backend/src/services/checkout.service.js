@@ -53,12 +53,12 @@ async function checkoutForBusiness(businessId, payload = {}, idempotencyKey) {
          FROM businesses b
         WHERE b.id = $1
           AND b.active
-          AND EXISTS (
+           AND (b.legacy_public_access OR EXISTS (
             SELECT 1 FROM business_subscriptions s
              WHERE s.business_id = b.id
                AND s.status = 'active'
                AND s.current_period_end > now()
-          )`,
+           ))`,
       [data.businessId]
     );
     if (!businessRows.length) throw Object.assign(new Error('Negocio no encontrado'), { status: 404 });

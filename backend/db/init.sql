@@ -546,6 +546,21 @@ CREATE TABLE IF NOT EXISTS business_subscriptions (
         AND current_period_end > current_period_start)
   )
 );
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS legacy_public_access BOOLEAN;
+UPDATE businesses b
+   SET legacy_public_access = b.active
+ WHERE legacy_public_access IS NULL
+   AND NOT EXISTS (
+     SELECT 1
+       FROM business_subscriptions s
+      WHERE s.business_id = b.id
+   );
+UPDATE businesses
+   SET legacy_public_access = false
+ WHERE legacy_public_access IS NULL;
+ALTER TABLE businesses ALTER COLUMN legacy_public_access SET DEFAULT false;
+ALTER TABLE businesses ALTER COLUMN legacy_public_access SET NOT NULL;
+
 UPDATE business_subscriptions
   SET status = CASE WHEN status = 'active' THEN 'expired' ELSE status END,
       access_source = 'paid',
@@ -937,6 +952,16 @@ CREATE OR REPLACE FUNCTION app_rls_business_published(target_business_id text) R
 LANGUAGE sql STABLE AS $$
   SELECT EXISTS (
     SELECT 1
+      FROM businesses b
+     WHERE b.id = target_business_id
+       AND b.active
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION app_rls_business_has_current_subscription(target_business_id text) RETURNS boolean
+LANGUAGE sql STABLE AS $$
+  SELECT EXISTS (
+    SELECT 1
       FROM business_subscriptions s
      WHERE s.business_id = target_business_id
        AND s.status = 'active'
@@ -956,7 +981,9 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 CREATE POLICY businesses_rls ON businesses USING (
-  (app_rls_role() IN ('anon', 'customer') AND active AND app_rls_business_published(id))
+  (app_rls_role() IN ('anon', 'customer')
+    AND active
+    AND (legacy_public_access OR app_rls_business_has_current_subscription(id)))
   OR app_rls_business_access(id)
 );
 DROP POLICY IF EXISTS businesses_create_owner_rls ON businesses;

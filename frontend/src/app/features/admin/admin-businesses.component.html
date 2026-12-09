@@ -111,6 +111,7 @@
                 (click)="editBusiness.emit(negocio)"
                 [disabled]="!adminToken"
                 aria-label="Editar {{ negocio.name }}"
+                title="Editar {{ negocio.name }}"
               >
                 <span class="material-icons-round text-base">edit</span>
               </button>
@@ -123,6 +124,7 @@
                 (click)="toggleBusiness.emit(negocio.id)"
                 [disabled]="togglingBusiness === negocio.id || !adminToken"
                 [attr.aria-label]="negocio.active ? 'Desactivar negocio' : 'Activar negocio'"
+                [attr.title]="negocio.active ? 'Desactivar negocio' : 'Activar negocio'"
               >
                 @if (togglingBusiness === negocio.id) {
                   <span class="material-icons-round text-base animate-spin">refresh</span>
@@ -158,6 +160,7 @@
                 (click)="deleteBusiness.emit(negocio.id)"
                 [disabled]="deletingBusiness === negocio.id || !adminToken"
                 aria-label="Eliminar {{ negocio.name }}"
+                title="Eliminar {{ negocio.name }}"
               >
                 @if (deletingBusiness === negocio.id) {
                   <span class="material-icons-round text-base animate-spin">refresh</span>

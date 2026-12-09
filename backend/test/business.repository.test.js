@@ -29,6 +29,15 @@ describe('Business repository', () => {
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('profession ILIKE $1'), ['%electricista%']);
   });
 
+  test('includes explicitly grandfathered legacy businesses in the public directory', async () => {
+    db.query.mockResolvedValueOnce({ rows: [] });
+
+    await repository.listBusinesses({}, { paginated: true, limit: 12, offset: 0 });
+
+    const [query] = db.query.mock.calls[0];
+    expect(query).toContain('b.legacy_public_access');
+  });
+
   test('filters verified businesses by their live rating and sorts ratings safely', async () => {
     db.query.mockResolvedValueOnce({ rows: [] });
 

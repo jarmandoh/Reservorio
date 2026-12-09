@@ -38,6 +38,7 @@ const customersRoutes = require('../src/routes/customers.routes');
 const bookingsRoutes = require('../src/routes/bookings.routes');
 const paymentsRoutes = require('../src/routes/payments.routes');
 const notificationsRoutes = require('../src/routes/notifications.routes');
+const businessesRoutes = require('../src/routes/businesses.routes');
 
 const app = express();
 app.use(express.json());
@@ -45,10 +46,13 @@ app.use('/api/customers', customersRoutes);
 app.use('/api/bookings', bookingsRoutes);
 app.use('/api/payments', paymentsRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/businesses', businessesRoutes);
 
 const maybeDescribe = RUN_INTEGRATION ? describe : describe.skip;
 
 const BUSINESS_ID = 'negocio-it';
+const LEGACY_BUSINESS_ID = 'negocio-heredado-it';
+const UNSUBSCRIBED_BUSINESS_ID = 'negocio-sin-plan-it';
 const CUSTOMER_ID = 'cliente-it';
 
 async function resetDb() {
@@ -168,6 +172,49 @@ maybeDescribe('Integración con PostgreSQL real', () => {
       db.query('SELECT id FROM customers WHERE id = ANY($1::text[]) ORDER BY id', [[CUSTOMER_ID, otherCustomerId]])
     );
     expect(customers.rows.map(row => row.id)).toEqual([CUSTOMER_ID]);
+  });
+
+  test('GET /api/businesses includes grandfathered legacy businesses but not new unsubscribed ones', async () => {
+    await runWithRlsContext({ role: 'admin' }, async () => {
+      await db.query(
+        'INSERT INTO businesses (id, name, category, active, legacy_public_access, pin_hash) VALUES ($1, $2, $3, true, true, $4)',
+        [LEGACY_BUSINESS_ID, 'Negocio heredado IT', 'Tecnología', '$2a$10$sin-usar-en-tests']
+      );
+      await db.query('INSERT INTO businesses (id, name, category, active, pin_hash) VALUES ($1, $2, $3, true, $4)', [
+        UNSUBSCRIBED_BUSINESS_ID,
+        'Negocio sin plan IT',
+        'Tecnología',
+        '$2a$10$sin-usar-en-tests',
+      ]);
+    });
+
+    const response = await request(app).get('/api/businesses?page=1&pageSize=12');
+    const businessIds = Array.isArray(response.body.data) ? response.body.data.map(business => business.id) : [];
+
+    expect(response.status).toBe(200);
+    expect(response.body.meta.total).toBe(2);
+    expect(businessIds).toContain(BUSINESS_ID);
+    expect(businessIds).toContain(LEGACY_BUSINESS_ID);
+    expect(businessIds).not.toContain(UNSUBSCRIBED_BUSINESS_ID);
+
+    const legacyStorefront = await request(app).get(`/api/businesses/${LEGACY_BUSINESS_ID}/storefront`);
+    const unsubscribedStorefront = await request(app).get(`/api/businesses/${UNSUBSCRIBED_BUSINESS_ID}/storefront`);
+
+    expect(legacyStorefront.status).toBe(200);
+    expect(legacyStorefront.body.data.id).toBe(LEGACY_BUSINESS_ID);
+    expect(unsubscribedStorefront.status).toBe(404);
+  });
+
+  test('a grandfathered business can continue accepting bookings', async () => {
+    await runWithRlsContext({ role: 'admin' }, async () => {
+      await db.query('DELETE FROM business_subscriptions WHERE business_id = $1', [BUSINESS_ID]);
+      await db.query('UPDATE businesses SET legacy_public_access = true WHERE id = $1', [BUSINESS_ID]);
+    });
+
+    const response = await request(app).post('/api/bookings').set(sessionHeaders(customerToken)).send(bookingPayload);
+
+    expect(response.status).toBe(201);
+    expect(response.body.data.providerId).toBe(BUSINESS_ID);
   });
 
   test('el índice único real rechaza una doble reserva en la misma franja (bug #2)', async () => {

@@ -8,13 +8,13 @@ function buildBusinessWhereClauses(filters = {}) {
   const values = [];
   const clauses = [
     'b.active = true',
-    `EXISTS (
+    `(b.legacy_public_access OR EXISTS (
       SELECT 1
         FROM business_subscriptions subscription
        WHERE subscription.business_id = b.id
          AND subscription.status = 'active'
          AND subscription.current_period_end > now()
-    )`,
+    ))`,
   ];
 
   const categoryId = Number(filters.categoryId);
