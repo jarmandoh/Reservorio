@@ -84,9 +84,9 @@ Para habilitar a un administrador en Supabase, un administrador de proyecto debe
 
 ## Seguridad y RLS
 
-La API de Reservorio conserva acceso a PostgreSQL mediante su conexión backend y establece el contexto RLS interno antes de consultar. No se añadieron políticas genéricas a las 21 tablas existentes con RLS porque eso podría exponer datos de clientes, reservas, pagos o negocios. Antes de habilitar acceso directo a esas tablas desde el navegador, hay que diseñar políticas específicas de propiedad y relación para cada tabla y verificar los permisos de Data API.
+La API de Reservorio conserva acceso a PostgreSQL mediante su conexión backend y establece el contexto RLS interno antes de consultar. Todas las tablas del esquema `public` tienen RLS habilitado y forzado. Además, `anon` y `authenticated` no tienen permisos directos sobre tablas ni secuencias; los privilegios por defecto del rol que aplica el esquema también se revocan para objetos futuros. El navegador usa Supabase solo para Auth y accede a los datos por la API de Reservorio.
 
-La tabla `user_profiles` creada previamente mantiene RLS y la política de lectura del perfil propio. No contiene secretos ni sustituye la tabla de perfiles de negocio.
+No se deben conceder permisos de Data API a tablas existentes sin diseñar políticas específicas basadas en la identidad/autorización adecuada y verificar los permisos efectivos. Las políticas actuales usan el contexto interno establecido por el backend y no representan autorización para consultas directas desde el navegador.
 
 ## Verificación manual recomendada
 

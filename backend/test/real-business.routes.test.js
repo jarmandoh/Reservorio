@@ -174,6 +174,45 @@ maybeDescribe('Integración con PostgreSQL real', () => {
     expect(customers.rows.map(row => row.id)).toEqual([CUSTOMER_ID]);
   });
 
+  test('las tablas públicas tienen RLS y no conceden acceso directo a anon/authenticated', async () => {
+    const { rows: tables } = await db.query(`
+      SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public'
+         AND c.relkind IN ('r', 'p')
+    `);
+    expect(tables.length).toBeGreaterThan(0);
+    expect(tables.every(table => table.relrowsecurity && table.relforcerowsecurity)).toBe(true);
+
+    const { rows: roles } = await db.query(`SELECT rolname FROM pg_roles WHERE rolname = ANY($1::text[])`, [
+      ['anon', 'authenticated'],
+    ]);
+    for (const { rolname } of roles) {
+      const { rows: privileges } = await db.query(
+        `SELECT c.relname,
+                has_table_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS has_access
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public'
+            AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`,
+        [rolname]
+      );
+      expect(privileges.filter(table => table.has_access)).toEqual([]);
+
+      const { rows: sequencePrivileges } = await db.query(
+        `SELECT c.relname,
+                has_sequence_privilege($1, c.oid, 'USAGE,SELECT,UPDATE') AS has_access
+           FROM pg_class c
+           JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public'
+            AND c.relkind = 'S'`,
+        [rolname]
+      );
+      expect(sequencePrivileges.filter(sequence => sequence.has_access)).toEqual([]);
+    }
+  });
+
   test('GET /api/businesses includes grandfathered legacy businesses but not new unsubscribed ones', async () => {
     await runWithRlsContext({ role: 'admin' }, async () => {
       await db.query(
