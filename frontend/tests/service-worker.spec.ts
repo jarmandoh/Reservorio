@@ -24,7 +24,9 @@ test('clears an expired session when the API responds with 401', async ({ page }
       .replace(/\+/g, '-')
       .replace(/\//g, '_')
       .replace(/=+$/, '');
-    localStorage.setItem('reservorio_customer_jwt', `header.${payload}.signature`);
+    localStorage.setItem('reservorio_customer_jwt', 'customer');
+    localStorage.setItem('reservorio_session_contexts', JSON.stringify([{ contextKey: 'customer', role: 'customer' }]));
+    localStorage.setItem('reservorio_active_context', 'customer');
   });
   await page.route('**/api/businesses**', route =>
     route.fulfill({
@@ -38,7 +40,7 @@ test('clears an expired session when the API responds with 401', async ({ page }
   const toastVisible = expect(page.getByText('Token expirado')).toBeVisible();
   const navigation = page.goto('/');
   await Promise.all([navigation, request]);
-  expect((await request).headers().authorization).toMatch(/^Bearer /);
+  expect((await request).headers()['x-auth-context']).toBe('customer');
   await toastVisible;
   await expect.poll(() => page.evaluate(() => localStorage.getItem('reservorio_customer_jwt'))).toBeNull();
   await expect(page.getByRole('heading', { name: 'Negocios disponibles' })).toBeVisible();
