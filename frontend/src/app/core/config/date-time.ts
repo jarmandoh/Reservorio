@@ -34,6 +34,7 @@ export function formatDateTime(value?: string | Date | null): string {
   const date = toDisplayDate(value);
   if (!date) return value ? String(value) : '';
   return new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+    timeZone: 'America/Bogota',
     day: 'numeric',
     month: 'short',
     year: 'numeric',

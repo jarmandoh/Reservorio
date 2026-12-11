@@ -64,6 +64,8 @@ import { AuthCardComponent } from '../../shared/components/auth-card/auth-card.c
             formControlName="password"
             autocomplete="current-password"
             placeholder="Contraseña de tu cuenta"
+            [attr.aria-invalid]="form.controls.password.invalid && form.controls.password.touched ? 'true' : null"
+            [attr.aria-describedby]="form.controls.password.invalid && form.controls.password.touched ? 'password-error' : null"
           />
           <button
             type="button"
@@ -78,7 +80,7 @@ import { AuthCardComponent } from '../../shared/components/auth-card/auth-card.c
           </button>
         </div>
         @if (form.controls.password.touched && form.controls.password.invalid) {
-          <p class="mt-1 text-xs text-error">Introduce la contraseña de tu cuenta.</p>
+          <p id="password-error" class="mt-1 text-xs text-error">La contraseña debe tener al menos 12 caracteres.</p>
         }
       </div>
     </app-auth-card>
@@ -101,7 +103,7 @@ export class CustomerLoginComponent implements OnInit {
 
   readonly form = this.fb.group({
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required]],
+    password: ['', [Validators.required, Validators.minLength(12)]],
   });
 
   private get redirectUrl(): string | null {
