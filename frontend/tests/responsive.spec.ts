@@ -11,7 +11,7 @@ test('keeps the home search and primary navigation usable on a mobile viewport',
 
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: /Reserva en segundos/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Descubre negocios.*Reserva tu momento/ })).toBeVisible();
   await expect(page.getByPlaceholder('Busca por nombre, servicio o categoría…')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mi cuenta' })).toBeVisible();
 });
