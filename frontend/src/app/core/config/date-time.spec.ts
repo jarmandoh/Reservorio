@@ -6,7 +6,7 @@ describe('date-time formatters', () => {
     expect(formatCalendarDate('2026-03-04')).toBe('4 de marzo de 2026');
   });
 
-  it('uses a consistent 24-hour timestamp format', () => {
+  it('uses the Colombia timezone and a consistent 24-hour timestamp format', () => {
     expect(formatDateTime('2026-03-04T14:05:00-05:00')).toBe('4 de mar de 2026, 14:05');
   });
 
