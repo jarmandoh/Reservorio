@@ -18,7 +18,7 @@ async function getAdminToken(request: APIRequestContext) {
   });
   expect(response.ok()).toBeTruthy();
   const body = await response.json();
-  return body.data.token as string;
+  return body.data.context.contextKey as string;
 }
 
 async function createBusinessIfNeeded(request: APIRequestContext, adminToken: string) {
@@ -26,7 +26,7 @@ async function createBusinessIfNeeded(request: APIRequestContext, adminToken: st
 
   const name = `e2e-negocio-${Date.now()}`;
   const response = await request.post(`${API_BASE}/api/businesses`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
+    headers: { 'X-Auth-Context': adminToken },
     data: {
       name,
       category: 'Belleza',
@@ -41,7 +41,7 @@ async function createBusinessIfNeeded(request: APIRequestContext, adminToken: st
 
 async function ensureServiceExists(request: APIRequestContext, adminToken: string) {
   const response = await request.post(`${API_BASE}/api/businesses/${businessId}/services`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
+    headers: { 'X-Auth-Context': adminToken },
     data: { nombre: setupServiceName },
   });
   if (!response.ok()) {
@@ -52,7 +52,7 @@ async function ensureServiceExists(request: APIRequestContext, adminToken: strin
 
 async function ensureAvailableSlot(request: APIRequestContext, adminToken: string) {
   const response = await request.post(`${API_BASE}/api/businesses/${businessId}/reservations`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
+    headers: { 'X-Auth-Context': adminToken },
     data: {
       franja: setupSlotTime,
       cliente: 'E2E Slot',
@@ -67,7 +67,7 @@ async function ensureAvailableSlot(request: APIRequestContext, adminToken: strin
   const reservationId = body.data.id;
 
   const updateResponse = await request.put(`${API_BASE}/api/reservations/${reservationId}`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
+    headers: { 'X-Auth-Context': adminToken },
     data: {
       disponibilidad: 'Disponible',
       notas: 'Slot creado para E2E',
@@ -110,7 +110,7 @@ async function ensureE2ECustomer(request: APIRequestContext): Promise<string> {
   });
   expect(verifyRes.ok()).toBeTruthy();
   const body = await verifyRes.json();
-  return body.data.token as string;
+  return body.data.context.contextKey as string;
 }
 
 async function loginCustomerOnPage(page: import('@playwright/test').Page, token: string) {
