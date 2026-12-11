@@ -134,8 +134,8 @@ const DEFAULT_CATEGORIES = ['Salud & Bienestar', 'Belleza', 'Fitness', 'Educaci√
                 Negocios locales, a tu manera
               </p>
               <h1 class="hero-title font-display">
-                Descubre negocios.
-                <span>Reserva tu momento.</span>
+                Reserva en segundos.
+                <span>Descubre negocios cerca de ti.</span>
               </h1>
               <p class="hero-description">
                 Explora negocios, conoce sus servicios y reserva un horario desde un mismo lugar, sin complicaciones.
