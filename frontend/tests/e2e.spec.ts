@@ -115,7 +115,11 @@ async function ensureE2ECustomer(request: APIRequestContext): Promise<string> {
 
 async function loginCustomerOnPage(page: import('@playwright/test').Page, token: string) {
   await page.goto('/');
-  await page.evaluate(t => localStorage.setItem('reservorio_customer_jwt', t), token);
+  await page.evaluate(t => {
+    localStorage.setItem('reservorio_customer_jwt', t);
+    localStorage.setItem('reservorio_session_contexts', JSON.stringify([{ contextKey: t, role: 'customer' }]));
+    localStorage.setItem('reservorio_active_context', t);
+  }, token);
 }
 
 test.describe.configure({ mode: 'serial' });
