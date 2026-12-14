@@ -22,7 +22,7 @@ const EMPTY_FILTERS: HomeFilters = {
     <section class="filter-panel" aria-label="Filtros de negocios">
       <div class="filter-heading">
         <div>
-          <h2>Encuentra el negocio que necesitas</h2>
+          <h2>Encuentra lo que necesitas</h2>
         </div>
         <button
           type="button"
