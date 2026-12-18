@@ -1,0 +1,395 @@
+<div class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-300">
+
+  <!-- NAVBAR SUPERIOR -->
+  <header class="sticky top-0 z-50 backdrop-blur-md bg-white/80 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <a href="#" class="flex items-center gap-2 font-bold text-xl tracking-tight">
+        <span
+          class="w-3 h-3 rounded-full inline-block"
+          [style.backgroundColor]="activeTheme().primary"
+        ></span>
+        <span>{{ profile().businessName }}</span>
+      </a>
+
+      <nav class="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600 dark:text-slate-300">
+        @if (profile().services.length > 0) {
+          <a href="#servicios" class="hover:text-brand-primary transition-colors">Servicios</a>
+        }
+        @if (profile().products.length > 0) {
+          <a href="#productos" class="hover:text-brand-primary transition-colors">Productos</a>
+        }
+        <a href="#contacto" class="hover:text-brand-primary transition-colors">Contacto</a>
+      </nav>
+
+      <div class="flex items-center gap-3">
+        <!-- Botón Toggle Modo Oscuro -->
+        <button
+          type="button"
+          (click)="toggleDarkMode()"
+          aria-label="Cambiar tema claro/oscuro"
+          class="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+        >
+          @if (isDarkMode()) {
+            <!-- Sol (Modo Claro) -->
+            <svg class="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+          } @else {
+            <!-- Luna (Modo Oscuro) -->
+            <svg class="w-5 h-5 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+            </svg>
+          }
+        </button>
+
+        <a
+          href="#contacto"
+          class="hidden sm:inline-flex items-center px-4 py-2 rounded-lg text-sm font-semibold text-white shadow-sm hover:opacity-90 transition-opacity"
+          [style.backgroundColor]="activeTheme().primary"
+        >
+          Cotizar / Agendar
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- 1. HERO SECTION -->
+  <section class="relative overflow-hidden py-16 sm:py-24 lg:py-28">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+      <div class="lg:col-span-7 space-y-6">
+        <div
+          class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider"
+          [style.backgroundColor]="activeTheme().primary + '1A'"
+          [style.color]="activeTheme().primary"
+        >
+          <span>Emprendimiento • {{ profile().entrepreneurName }}</span>
+        </div>
+
+        <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight">
+          {{ profile().tagline }}
+        </h1>
+
+        <p class="text-lg text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+          {{ profile().bio }}
+        </p>
+
+        <div class="flex flex-wrap items-center gap-4 pt-2">
+          <a
+            [href]="getWhatsAppLink()"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="px-6 py-3.5 rounded-xl font-semibold text-white shadow-lg hover:scale-[1.02] active:scale-[0.99] transition-all"
+            [style.backgroundColor]="activeTheme().primary"
+          >
+            Hablar por WhatsApp
+          </a>
+
+          <a
+            href="#servicios"
+            class="px-6 py-3.5 rounded-xl font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
+            Explorar Catálogo
+          </a>
+        </div>
+      </div>
+
+      <div class="lg:col-span-5 relative">
+        <div
+          class="absolute -inset-4 rounded-3xl opacity-20 blur-2xl"
+          [style.backgroundColor]="activeTheme().accent"
+        ></div>
+        <img
+          [src]="profile().heroImageUrl"
+          [alt]="profile().businessName"
+          class="relative w-full h-[380px] sm:h-[440px] object-cover rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800"
+        />
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. LISTA DE SERVICIOS -->
+  @if (profile().services.length > 0) {
+    <section id="servicios" class="py-20 bg-white dark:bg-slate-900/50 border-y border-slate-200/70 dark:border-slate-800">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-center max-w-2xl mx-auto mb-14">
+          <span
+            class="text-sm font-bold uppercase tracking-wider"
+            [style.color]="activeTheme().accent"
+          >
+            Lo que hacemos por ti
+          </span>
+          <h2 class="mt-2 text-3xl sm:text-4xl font-bold">Nuestros Servicios</h2>
+          <p class="mt-3 text-slate-600 dark:text-slate-400">
+            Soluciones personalizadas diseñadas para impulsar tus resultados.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          @for (service of profile().services; track service.id) {
+            <article class="flex flex-col justify-between p-7 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:shadow-xl transition-shadow">
+              <div>
+                <div
+                  class="w-12 h-12 rounded-xl flex items-center justify-center mb-5 text-white"
+                  [style.backgroundColor]="activeTheme().primary"
+                >
+                  <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" [attr.d]="service.iconSvgPath" />
+                  </svg>
+                </div>
+
+                <div class="flex items-baseline justify-between gap-2 mb-2">
+                  <h3 class="text-xl font-bold">{{ service.title }}</h3>
+                  @if (service.priceOrRate) {
+                    <span
+                      class="text-sm font-semibold px-2.5 py-0.5 rounded-md"
+                      [style.backgroundColor]="activeTheme().accent + '20'"
+                      [style.color]="activeTheme().accent"
+                    >
+                      {{ service.priceOrRate }}
+                    </span>
+                  }
+                </div>
+
+                <p class="text-slate-600 dark:text-slate-400 text-sm leading-relaxed mb-5">
+                  {{ service.description }}
+                </p>
+
+                <ul class="space-y-2 mb-6">
+                  @for (feat of service.features; track feat) {
+                    <li class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                      <span class="font-bold" [style.color]="activeTheme().primary">✓</span>
+                      <span>{{ feat }}</span>
+                    </li>
+                  }
+                </ul>
+              </div>
+
+              <a
+                [href]="getWhatsAppLink('Hola, me interesa el servicio: ' + service.title)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="w-full text-center py-2.5 px-4 rounded-xl text-sm font-semibold border transition-colors hover:text-white"
+                [style.borderColor]="activeTheme().primary"
+                [style.color]="activeTheme().primary"
+                onmouseover="this.style.backgroundColor=this.style.borderColor; this.style.color='#fff';"
+                onmouseout="this.style.backgroundColor='transparent'; this.style.color=this.style.borderColor;"
+              >
+                Solicitar Servicio
+              </a>
+            </article>
+          }
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- 3. LISTA DE PRODUCTOS -->
+  @if (profile().products.length > 0) {
+    <section id="productos" class="py-20">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div class="text-center max-w-2xl mx-auto mb-14">
+          <span
+            class="text-sm font-bold uppercase tracking-wider"
+            [style.color]="activeTheme().primary"
+          >
+            Catálogo Destacado
+          </span>
+          <h2 class="mt-2 text-3xl sm:text-4xl font-bold">Nuestros Productos</h2>
+          <p class="mt-3 text-slate-600 dark:text-slate-400">
+            Selecciona el producto ideal y realiza tu pedido directamente.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+          @for (product of profile().products; track product.id) {
+            <article class="group rounded-2xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-xl transition-all flex flex-col">
+              <div class="relative h-56 overflow-hidden bg-slate-200 dark:bg-slate-800">
+                <img
+                  [src]="product.imageUrl"
+                  [alt]="product.name"
+                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                />
+                @if (product.badge) {
+                  <span
+                    class="absolute top-3 right-3 px-3 py-1 rounded-full text-xs font-bold text-white shadow"
+                    [style.backgroundColor]="activeTheme().accent"
+                  >
+                    {{ product.badge }}
+                  </span>
+                }
+              </div>
+
+              <div class="p-6 flex-1 flex flex-col justify-between">
+                <div>
+                  <div class="flex items-start justify-between gap-2">
+                    <h3 class="text-lg font-bold">{{ product.name }}</h3>
+                    <span class="text-lg font-extrabold shrink-0" [style.color]="activeTheme().primary">
+                      {{ product.price }}
+                    </span>
+                  </div>
+                  <p class="mt-2 text-sm text-slate-600 dark:text-slate-400 line-clamp-3">
+                    {{ product.description }}
+                  </p>
+                </div>
+
+                <a
+                  [href]="getWhatsAppLink('Hola, quiero pedir el producto: ' + product.name + ' (' + product.price + ')')"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="mt-6 block w-full text-center py-2.5 px-4 rounded-xl text-sm font-semibold text-white hover:opacity-90 transition-opacity"
+                  [style.backgroundColor]="activeTheme().primary"
+                >
+                  {{ product.ctaLabel || 'Pedir ahora' }}
+                </a>
+              </div>
+            </article>
+          }
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- 4. SECCIÓN DE CONTACTO -->
+  <section id="contacto" class="py-20 bg-white dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12">
+
+      <!-- Información directa -->
+      <div class="lg:col-span-5 space-y-6">
+        <h2 class="text-3xl font-bold">Hablemos de tu proyecto o pedido</h2>
+        <p class="text-slate-600 dark:text-slate-400">
+          ¿Tienes dudas o buscas algo a medida? Escríbeme directamente y te responderé a la brevedad.
+        </p>
+
+        <div class="space-y-4 pt-2 text-sm">
+          <div class="flex items-center gap-3">
+            <span class="p-2.5 rounded-lg text-white" [style.backgroundColor]="activeTheme().primary">📧</span>
+            <div>
+              <p class="text-slate-500 dark:text-slate-400">Correo electrónico</p>
+              <a [href]="'mailto:' + profile().email" class="font-semibold hover:underline">{{ profile().email }}</a>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <span class="p-2.5 rounded-lg text-white" [style.backgroundColor]="activeTheme().primary">📱</span>
+            <div>
+              <p class="text-slate-500 dark:text-slate-400">Teléfono / WhatsApp</p>
+              <a [href]="getWhatsAppLink()" target="_blank" class="font-semibold hover:underline">{{ profile().phone }}</a>
+            </div>
+          </div>
+
+          @if (profile().location) {
+            <div class="flex items-center gap-3">
+              <span class="p-2.5 rounded-lg text-white" [style.backgroundColor]="activeTheme().primary">📍</span>
+              <div>
+                <p class="text-slate-500 dark:text-slate-400">Ubicación</p>
+                <p class="font-semibold">{{ profile().location }}</p>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <!-- Formulario -->
+      <div class="lg:col-span-7 bg-slate-50 dark:bg-slate-900 p-8 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+        @if (formSubmitted()) {
+          <div class="p-6 rounded-xl text-center space-y-2 bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+            <p class="text-lg font-bold">¡Mensaje enviado con éxito!</p>
+            <p class="text-sm">Gracias por contactar a {{ profile().businessName }}. Pronto me pondré en contacto contigo.</p>
+          </div>
+        } @else {
+          <form (ngSubmit)="submitContact()" class="space-y-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div>
+                <label class="block text-sm font-medium mb-1.5">Tu nombre *</label>
+                <input
+                  type="text"
+                  required
+                  [(ngModel)]="contactForm().name"
+                  name="name"
+                  placeholder="Ej. Camila Gómez"
+                  class="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2"
+                  [style.--tw-ring-color]="activeTheme().primary"
+                />
+              </div>
+
+              <div>
+                <label class="block text-sm font-medium mb-1.5">Correo electrónico *</label>
+                <input
+                  type="email"
+                  required
+                  [(ngModel)]="contactForm().email"
+                  name="email"
+                  placeholder="camila@ejemplo.com"
+                  class="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2"
+                  [style.--tw-ring-color]="activeTheme().primary"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium mb-1.5">¿Qué te interesa?</label>
+              <select
+                [(ngModel)]="contactForm().interest"
+                name="interest"
+                class="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none"
+              >
+                <option value="General">Información General</option>
+                <option value="Servicios">Contratar un Servicio</option>
+                <option value="Productos">Comprar un Producto</option>
+                <option value="Alianza">Alianza / Colaboración</option>
+              </select>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium mb-1.5">Mensaje</label>
+              <textarea
+                rows="4"
+                required
+                [(ngModel)]="contactForm().message"
+                name="message"
+                placeholder="Cuéntame qué necesitas..."
+                class="w-full px-4 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2"
+                [style.--tw-ring-color]="activeTheme().primary"
+              ></textarea>
+            </div>
+
+            <button
+              type="submit"
+              class="w-full py-3 px-6 rounded-xl font-semibold text-white shadow-md hover:opacity-90 transition-opacity"
+              [style.backgroundColor]="activeTheme().primary"
+            >
+              Enviar Mensaje
+            </button>
+          </form>
+        }
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. FOOTER Y REDES SOCIALES -->
+  <footer class="py-12 border-t border-slate-200 dark:border-slate-800 text-sm text-slate-600 dark:text-slate-400">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
+      <div>
+        <span class="font-bold text-slate-900 dark:text-white">{{ profile().businessName }}</span>
+        <span class="mx-2">•</span>
+        <span>Por {{ profile().entrepreneurName }}</span>
+      </div>
+
+      <!-- Enlaces a Redes Sociales -->
+      <div class="flex flex-wrap items-center gap-4">
+        @for (social of profile().socials; track social.url) {
+          <a
+            [href]="social.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="px-3.5 py-1.5 rounded-full border border-slate-200 dark:border-slate-700 hover:border-transparent hover:text-white capitalize transition-colors font-medium"
+            onmouseover="this.style.backgroundColor=getComputedStyle(this).getPropertyValue('--brand-primary'); this.style.color='#fff';"
+            onmouseout="this.style.backgroundColor='transparent'; this.style.color='';"
+          >
+            {{ social.handle || social.platform }}
+          </a>
+        }
+      </div>
+    </div>
+  </footer>
+</div>
