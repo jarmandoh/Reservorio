@@ -191,7 +191,7 @@ const DEFAULT_CATEGORIES = ['Salud & Bienestar', 'Belleza', 'Fitness', 'Educaci√
                   <div class="hero-booking-step">
                     <span class="hero-step-number">03</span>
                     <span class="material-icons-round hero-step-icon">connect_without_contact</span>
-                    <span class="hero-step-copy"><strong>Reserva</strong><small>Contacta con quien te convenga</small></span>
+                    <span class="hero-step-copy"><strong>Contacta</strong><small>Con quien te convenga</small></span>
                     <span class="material-icons-round hero-step-check">check_circle</span>
                   </div>
                 </div>
